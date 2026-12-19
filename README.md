@@ -1,5 +1,7 @@
 # VectorDraw Studio
 
+> 🌐 **官网与在线工作台（打开浏览器直接用）**：https://fitoe.github.io/vectordraw/
+
 Open-source **CorelDRAW-parity** vector graphics design studio built as a **thin outer application shell** on top of the [`vectorfilm-plugin-editor`](https://github.com/fitoe/vectorfilm/tree/main/plugins/vectorfilm-plugin-editor) framework.
 
 ## Architecture: Core in Framework, Shell in VectorDraw
