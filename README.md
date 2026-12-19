@@ -1,7 +1,7 @@
 # VectorDraw Studio
 
 > 🌐 **官网与在线工作台（打开浏览器直接用）**：https://fitoe.github.io/vectordraw/
-> ⬇️ **Rust 绿色单文件桌面版下载（Windows x86_64，双击即用）**：[vectordraw-windows-x86_64.exe](https://github.com/fitoe/vectordraw/releases/download/v0.2.0/vectordraw-windows-x86_64.exe) · [全部 Releases](https://github.com/fitoe/vectordraw/releases/tag/v0.2.0)
+> ⬇️ **Rust 绿色单文件桌面版下载（Windows x86_64，双击即用）**：[vectordraw-windows-x86_64.exe](https://github.com/fitoe/vectordraw/releases/download/v0.3.0/vectordraw-windows-x86_64.exe) · [全部 Releases](https://github.com/fitoe/vectordraw/releases/tag/v0.3.0)
 
 Open-source **CorelDRAW-parity** vector graphics design studio built as a **thin outer application shell** on top of the [`vectorfilm-plugin-editor`](https://github.com/fitoe/vectorfilm/tree/main/plugins/vectorfilm-plugin-editor) framework.
 

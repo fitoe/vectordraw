@@ -186,3 +186,56 @@ canvas#canvas { width: 100%; height: 100%; display: block; cursor: default; }
 .st-right { display: flex; align-items: center; gap: 14px; }
 .st-swatch { display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
 .st-box { width: 14px; height: 12px; border: 1px solid rgba(255,255,255,0.35); display: inline-block; }
+
+/* Mode Switcher Pill (CorelDRAW <-> Illustrator) */
+.mode-switch {
+  display: inline-flex; background: #202226; border: 1px solid #16181c; border-radius: 4px; padding: 1px; gap: 2px;
+}
+.mode-btn {
+  height: 20px; padding: 0 9px; border: none; border-radius: 3px; background: transparent;
+  color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.mode-btn:hover { color: #fff; }
+.mode-btn.active.cdr { background: #16a34a; color: #fff; }
+.mode-btn.active.ai { background: #ff9a00; color: #1a1100; }
+
+/* ===== Adobe Illustrator CC Dark Mode Overrides ===== */
+body.mode-ai {
+  --desk: #1e1e1e;
+  --chrome: #323232;
+  --chrome-dark: #262626;
+  --chrome-hover: #454545;
+  --chrome-active: #2680eb;
+  --border: #191919;
+  --accent: #2680eb;
+}
+body.mode-ai .cdr-main {
+  grid-template-columns: 64px 1fr 264px 0px;
+}
+body.mode-ai .cdr-palette { display: none; }
+body.mode-ai .cdr-toolbox {
+  display: grid; grid-template-columns: repeat(2, 28px); align-content: start;
+  justify-content: center; gap: 2px; padding: 6px 3px;
+}
+body.mode-ai .tool-sep { grid-column: 1 / -1; width: 52px; margin: 4px auto; }
+.ai-color-widget { display: none; }
+body.mode-ai .ai-color-widget {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  grid-column: 1 / -1; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1);
+}
+.ai-fs-box { position: relative; width: 42px; height: 42px; }
+.ai-fill-sq, .ai-stroke-sq {
+  position: absolute; width: 24px; height: 24px; cursor: pointer; border: 1px solid #111;
+}
+.ai-fill-sq { top: 2px; left: 2px; z-index: 2; background: #00a0e9; box-shadow: 0 0 0 1px rgba(255,255,255,0.45); }
+.ai-stroke-sq { bottom: 2px; right: 2px; z-index: 1; background: transparent; border: 4px solid #111; box-shadow: 0 0 0 1px rgba(255,255,255,0.45); }
+.ai-fill-sq.front, .ai-stroke-sq.front { z-index: 3; outline: 1.5px solid #ff9a00; }
+.ai-mini-row { display: flex; gap: 4px; }
+.ai-mini-btn {
+  width: 22px; height: 18px; background: #424242; border: 1px solid #1c1c1c; border-radius: 2px;
+  color: #e5e7eb; font-size: 10px; cursor: pointer; display: grid; place-items: center;
+}
+.ai-mini-btn:hover { background: #555; color: #fff; }
+.ai-sw-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.ai-sw { height: 22px; border: 1px solid rgba(0,0,0,0.5); border-radius: 2px; cursor: pointer; }
+.ai-sw:hover { outline: 1.5px solid #fff; }

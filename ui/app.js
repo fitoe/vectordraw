@@ -441,6 +441,42 @@
         return snapshot();
       }
       if (method === 'powerclip_place' && d.selection.length >= 2) { const c = d.objects.find((o) => o.id === d.selection[0]); if (c) c.powerclip_parent = d.selection[1]; return snapshot(); }
+      if (method === 'powerclip_extract' || method === 'ai_release_clipping_mask') {
+        d.selection.forEach((id) => { const o = d.objects.find((x) => x.id === id); if (o) o.powerclip_parent = null; });
+        return snapshot();
+      }
+      if (method === 'ai_clipping_mask' && d.selection.length >= 2) {
+        const topMask = d.selection[d.selection.length - 1];
+        for (let i = 0; i < d.selection.length - 1; i++) {
+          const o = d.objects.find((x) => x.id === d.selection[i]);
+          if (o) o.powerclip_parent = topMask;
+        }
+        return snapshot();
+      }
+      if (method === 'ai_offset_path' && d.selection.length) {
+        pushUndo(); const base = d.objects.find((o) => o.id === d.selection[0]);
+        if (base && base.path) {
+          const [x0, y0, x1, y1] = pathBounds(base.path), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, delta = Number(params.delta) || 14;
+          const np = clone(base.path);
+          for (const n of np.nodes) for (const pt of [n.anchor, n.handle_in, n.handle_out]) { const vx = pt[0] - cx, vy = pt[1] - cy, l = Math.hypot(vx, vy) || 1; pt[0] += (vx / l) * delta; pt[1] += (vy / l) * delta; }
+          const id = `offset_${seq++}`;
+          d.objects.push({ id, name: `${base.name} (Offset)`, kind: { kind: 'path' }, path: np, style: clone(base.style), visible: true, locked: false, group_id: null, powerclip_parent: null });
+          d.selection = [id];
+        }
+        return snapshot();
+      }
+      if (method === 'ai_compound_path' && d.selection.length >= 2) {
+        return dispatch('shaping', { mode: 'weld' });
+      }
+      if (method === 'ai_pathfinder' && d.selection.length >= 2) {
+        const map = { unite: 'weld', minus_front: 'front_minus_back', minus_back: 'back_minus_front', intersect: 'intersect', crop: 'intersect', exclude: 'weld', divide: 'trim', outline: 'boundary' };
+        const res = dispatch('shaping', { mode: map[params.mode] || 'weld' });
+        if (params.mode === 'outline' && d.selection.length) {
+          const o = d.objects.find((x) => x.id === d.selection[0]);
+          if (o) { o.style.fill = null; if (!o.style.stroke) { o.style.stroke = [15, 23, 42, 255]; o.style.stroke_width = 1.5; } }
+        }
+        return snapshot();
+      }
       if (method === 'fit_text_to_path' && d.selection.length) {
         pushUndo(); const base = d.objects.find((o) => o.id === d.selection[0]);
         if (base && base.path) {
@@ -543,6 +579,66 @@
   const RULER = 20;
   let state = null, tool = 'select', dockerTab = 'objects', zoom = 0.9, panX = 56, panY = 30;
   let drag = null, activeNodeIdx = 0, penDraft = null, freehandPts = null;
+  let uiMode = (typeof localStorage !== 'undefined' && localStorage.getItem('vd_mode')) || 'cdr';
+  let aiColorTarget = 'fill'; // 'fill' | 'stroke'
+  const dockerTabsEl = document.getElementById('dockerTabs');
+  const aiFillSq = document.getElementById('aiFillSq');
+  const aiStrokeSq = document.getElementById('aiStrokeSq');
+
+  function setUiMode(mode) {
+    uiMode = mode === 'ai' ? 'ai' : 'cdr';
+    try { localStorage.setItem('vd_mode', uiMode); } catch (_) {}
+    document.body.classList.toggle('mode-ai', uiMode === 'ai');
+    document.getElementById('modeCdr').classList.toggle('active', uiMode === 'cdr');
+    document.getElementById('modeAi').classList.toggle('active', uiMode === 'ai');
+    if (uiMode === 'ai') {
+      dockerTab = 'props';
+      dockerTabsEl.innerHTML = `
+        <button class="dtab active" data-dtab="props">属性</button>
+        <button class="dtab" data-dtab="objects">图层</button>
+        <button class="dtab" data-dtab="pathfinder">路径查找器</button>
+        <button class="dtab" data-dtab="swatches">色板</button>
+      `;
+    } else {
+      dockerTab = 'objects';
+      dockerTabsEl.innerHTML = `
+        <button class="dtab active" data-dtab="objects">对象</button>
+        <button class="dtab" data-dtab="props">属性</button>
+        <button class="dtab" data-dtab="effects">造型/特效</button>
+      `;
+    }
+    dockerTabsEl.querySelectorAll('.dtab').forEach((b) => b.onclick = () => {
+      dockerTab = b.dataset.dtab;
+      dockerTabsEl.querySelectorAll('.dtab').forEach((x) => x.classList.toggle('active', x === b));
+      renderDocker();
+    });
+    document.getElementById('docTabTitle').textContent = uiMode === 'ai' ? '未命名-1.ai (Illustrator 模式)' : '未命名-1.vdraw (CorelDRAW 模式)';
+    if (state) { renderPropertyBar(); renderDocker(); render(); }
+  }
+  document.getElementById('modeCdr').onclick = () => setUiMode('cdr');
+  document.getElementById('modeAi').onclick = () => setUiMode('ai');
+
+  function setAiColorTarget(t) {
+    aiColorTarget = t === 'stroke' ? 'stroke' : 'fill';
+    aiFillSq.classList.toggle('front', aiColorTarget === 'fill');
+    aiStrokeSq.classList.toggle('front', aiColorTarget === 'stroke');
+  }
+  aiFillSq.onclick = () => setAiColorTarget('fill');
+  aiStrokeSq.onclick = () => setAiColorTarget('stroke');
+  document.getElementById('aiSwapFS').onclick = async () => {
+    if (!state || !state.selection.length) return;
+    const o = state.objects.find((x) => x.id === state.selection[0]);
+    if (!o) return;
+    const toHex = (c) => c ? '#' + c.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('') : 'none';
+    const f = toHex(o.style.fill), s = toHex(o.style.stroke);
+    await rpc('set_color', { target: 'fill', hex: s });
+    applyState(await rpc('set_color', { target: 'stroke', hex: f }));
+  };
+  document.getElementById('aiDefFS').onclick = async () => {
+    await rpc('set_color', { target: 'fill', hex: '#ffffff' });
+    await rpc('set_outline', { width: 1.5 });
+    applyState(await rpc('set_color', { target: 'stroke', hex: '#000000' }));
+  };
 
   function rgbaCss(c) { return c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(3)})` : 'transparent'; }
   function screenToWorld(sx, sy) { return [(sx - RULER - panX) / zoom, (sy - RULER - panY) / zoom]; }
@@ -694,7 +790,53 @@
           ctx.fillStyle = idx === activeNodeIdx ? '#ef4444' : '#fff'; ctx.strokeStyle = '#111';
           ctx.fillRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2); ctx.strokeRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2);
         });
-      } else {
+      } else if (dockerTab === 'pathfinder') {
+      dockerBody.innerHTML = `
+        <div class="d-sec"><div class="d-title">形状模式 (Shape Modes)</div><div class="d-grid">
+          <button class="dbtn" data-pf="unite">联集 (Unite)</button>
+          <button class="dbtn" data-pf="minus_front">减去顶层</button>
+          <button class="dbtn" data-pf="intersect">交集</button>
+          <button class="dbtn" data-pf="exclude">差集</button>
+        </div></div>
+        <div class="d-sec"><div class="d-title">路径查找器 (Pathfinders)</div><div class="d-grid">
+          <button class="dbtn" data-pf="divide">分割 (Divide)</button>
+          <button class="dbtn" data-pf="minus_back">减去底层</button>
+          <button class="dbtn" data-pf="outline">轮廓 (Outline)</button>
+          <button class="dbtn" id="pfCompound">复合路径 (Ctrl+8)</button>
+        </div></div>
+        <div class="d-sec"><div class="d-title">Illustrator 路径与蒙版</div><div class="d-grid">
+          <button class="dbtn" id="aiOffBtn">偏移路径 +14</button>
+          <button class="dbtn" id="aiOffInBtn">偏移路径 -10</button>
+          <button class="dbtn" id="aiMaskBtn">剪贴蒙版 (Ctrl+7)</button>
+          <button class="dbtn" id="aiRelMaskBtn">释放蒙版</button>
+        </div></div>
+      `;
+      dockerBody.querySelectorAll('[data-pf]').forEach((b) => b.onclick = async () => applyState(await rpc('ai_pathfinder', { mode: b.dataset.pf })));
+      dockerBody.querySelector('#pfCompound').onclick = async () => applyState(await rpc('ai_compound_path'));
+      dockerBody.querySelector('#aiOffBtn').onclick = async () => applyState(await rpc('ai_offset_path', { delta: 14 }));
+      dockerBody.querySelector('#aiOffInBtn').onclick = async () => applyState(await rpc('ai_offset_path', { delta: -10 }));
+      dockerBody.querySelector('#aiMaskBtn').onclick = async () => applyState(await rpc('ai_clipping_mask'));
+      dockerBody.querySelector('#aiRelMaskBtn').onclick = async () => applyState(await rpc('ai_release_clipping_mask'));
+    } else if (dockerTab === 'swatches') {
+      dockerBody.innerHTML = `
+        <div class="d-sec">
+          <div class="d-title">色板 (当前目标: ${aiColorTarget === 'fill' ? '填色 Fill' : '描边 Stroke'})</div>
+          <div class="ai-sw-grid" id="aiSwGrid"></div>
+        </div>
+      `;
+      const grid = dockerBody.querySelector('#aiSwGrid');
+      const noneBtn = document.createElement('div');
+      noneBtn.className = 'ai-sw sw-none'; noneBtn.title = '无颜色';
+      noneBtn.onclick = async () => applyState(await rpc('set_color', { target: aiColorTarget, hex: 'none' }));
+      grid.appendChild(noneBtn);
+      for (const sw of state.palette || []) {
+        const el = document.createElement('div'); el.className = 'ai-sw';
+        const hex = '#' + sw.rgba.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+        el.style.background = hex; el.title = `${sw.name} (${hex})`;
+        el.onclick = async () => applyState(await rpc('set_color', { target: aiColorTarget, hex }));
+        grid.appendChild(el);
+      }
+    } else {
         ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([3 / zoom, 3 / zoom]);
         ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
         const hs = 6 / zoom; ctx.fillStyle = '#111827';
@@ -780,6 +922,52 @@
       propBar.querySelector('#pMirV').onclick = async () => applyState(await rpc('transform_selected', { action: 'mirror_v' }));
       propBar.querySelector('#pSw').onchange = async (e) => applyState(await rpc('set_outline', { width: Number(e.target.value) }));
       propBar.querySelector('#pCurve').onclick = async () => { setTool('node'); applyState(await rpc('convert_to_curves')); };
+    } else if (dockerTab === 'pathfinder') {
+      dockerBody.innerHTML = `
+        <div class="d-sec"><div class="d-title">形状模式 (Shape Modes)</div><div class="d-grid">
+          <button class="dbtn" data-pf="unite">联集 (Unite)</button>
+          <button class="dbtn" data-pf="minus_front">减去顶层</button>
+          <button class="dbtn" data-pf="intersect">交集</button>
+          <button class="dbtn" data-pf="exclude">差集</button>
+        </div></div>
+        <div class="d-sec"><div class="d-title">路径查找器 (Pathfinders)</div><div class="d-grid">
+          <button class="dbtn" data-pf="divide">分割 (Divide)</button>
+          <button class="dbtn" data-pf="minus_back">减去底层</button>
+          <button class="dbtn" data-pf="outline">轮廓 (Outline)</button>
+          <button class="dbtn" id="pfCompound">复合路径 (Ctrl+8)</button>
+        </div></div>
+        <div class="d-sec"><div class="d-title">Illustrator 路径与蒙版</div><div class="d-grid">
+          <button class="dbtn" id="aiOffBtn">偏移路径 +14</button>
+          <button class="dbtn" id="aiOffInBtn">偏移路径 -10</button>
+          <button class="dbtn" id="aiMaskBtn">剪贴蒙版 (Ctrl+7)</button>
+          <button class="dbtn" id="aiRelMaskBtn">释放蒙版</button>
+        </div></div>
+      `;
+      dockerBody.querySelectorAll('[data-pf]').forEach((b) => b.onclick = async () => applyState(await rpc('ai_pathfinder', { mode: b.dataset.pf })));
+      dockerBody.querySelector('#pfCompound').onclick = async () => applyState(await rpc('ai_compound_path'));
+      dockerBody.querySelector('#aiOffBtn').onclick = async () => applyState(await rpc('ai_offset_path', { delta: 14 }));
+      dockerBody.querySelector('#aiOffInBtn').onclick = async () => applyState(await rpc('ai_offset_path', { delta: -10 }));
+      dockerBody.querySelector('#aiMaskBtn').onclick = async () => applyState(await rpc('ai_clipping_mask'));
+      dockerBody.querySelector('#aiRelMaskBtn').onclick = async () => applyState(await rpc('ai_release_clipping_mask'));
+    } else if (dockerTab === 'swatches') {
+      dockerBody.innerHTML = `
+        <div class="d-sec">
+          <div class="d-title">色板 (当前目标: ${aiColorTarget === 'fill' ? '填色 Fill' : '描边 Stroke'})</div>
+          <div class="ai-sw-grid" id="aiSwGrid"></div>
+        </div>
+      `;
+      const grid = dockerBody.querySelector('#aiSwGrid');
+      const noneBtn = document.createElement('div');
+      noneBtn.className = 'ai-sw sw-none'; noneBtn.title = '无颜色';
+      noneBtn.onclick = async () => applyState(await rpc('set_color', { target: aiColorTarget, hex: 'none' }));
+      grid.appendChild(noneBtn);
+      for (const sw of state.palette || []) {
+        const el = document.createElement('div'); el.className = 'ai-sw';
+        const hex = '#' + sw.rgba.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+        el.style.background = hex; el.title = `${sw.name} (${hex})`;
+        el.onclick = async () => applyState(await rpc('set_color', { target: aiColorTarget, hex }));
+        grid.appendChild(el);
+      }
     } else {
       propBar.innerHTML = `
         <span class="plbl">已选 ${selCount} 项</span><div class="vsep"></div>
@@ -827,6 +1015,52 @@
       dockerBody.querySelector('#dBack').onclick = async () => applyState(await rpc('reorder', { dir: 'back' }));
       dockerBody.querySelector('#dLock').onclick = async () => applyState(await rpc('toggle_lock'));
       dockerBody.querySelector('#dSkew').onclick = async () => applyState(await rpc('transform_selected', { action: 'skew_x', value: 12 }));
+    } else if (dockerTab === 'pathfinder') {
+      dockerBody.innerHTML = `
+        <div class="d-sec"><div class="d-title">形状模式 (Shape Modes)</div><div class="d-grid">
+          <button class="dbtn" data-pf="unite">联集 (Unite)</button>
+          <button class="dbtn" data-pf="minus_front">减去顶层</button>
+          <button class="dbtn" data-pf="intersect">交集</button>
+          <button class="dbtn" data-pf="exclude">差集</button>
+        </div></div>
+        <div class="d-sec"><div class="d-title">路径查找器 (Pathfinders)</div><div class="d-grid">
+          <button class="dbtn" data-pf="divide">分割 (Divide)</button>
+          <button class="dbtn" data-pf="minus_back">减去底层</button>
+          <button class="dbtn" data-pf="outline">轮廓 (Outline)</button>
+          <button class="dbtn" id="pfCompound">复合路径 (Ctrl+8)</button>
+        </div></div>
+        <div class="d-sec"><div class="d-title">Illustrator 路径与蒙版</div><div class="d-grid">
+          <button class="dbtn" id="aiOffBtn">偏移路径 +14</button>
+          <button class="dbtn" id="aiOffInBtn">偏移路径 -10</button>
+          <button class="dbtn" id="aiMaskBtn">剪贴蒙版 (Ctrl+7)</button>
+          <button class="dbtn" id="aiRelMaskBtn">释放蒙版</button>
+        </div></div>
+      `;
+      dockerBody.querySelectorAll('[data-pf]').forEach((b) => b.onclick = async () => applyState(await rpc('ai_pathfinder', { mode: b.dataset.pf })));
+      dockerBody.querySelector('#pfCompound').onclick = async () => applyState(await rpc('ai_compound_path'));
+      dockerBody.querySelector('#aiOffBtn').onclick = async () => applyState(await rpc('ai_offset_path', { delta: 14 }));
+      dockerBody.querySelector('#aiOffInBtn').onclick = async () => applyState(await rpc('ai_offset_path', { delta: -10 }));
+      dockerBody.querySelector('#aiMaskBtn').onclick = async () => applyState(await rpc('ai_clipping_mask'));
+      dockerBody.querySelector('#aiRelMaskBtn').onclick = async () => applyState(await rpc('ai_release_clipping_mask'));
+    } else if (dockerTab === 'swatches') {
+      dockerBody.innerHTML = `
+        <div class="d-sec">
+          <div class="d-title">色板 (当前目标: ${aiColorTarget === 'fill' ? '填色 Fill' : '描边 Stroke'})</div>
+          <div class="ai-sw-grid" id="aiSwGrid"></div>
+        </div>
+      `;
+      const grid = dockerBody.querySelector('#aiSwGrid');
+      const noneBtn = document.createElement('div');
+      noneBtn.className = 'ai-sw sw-none'; noneBtn.title = '无颜色';
+      noneBtn.onclick = async () => applyState(await rpc('set_color', { target: aiColorTarget, hex: 'none' }));
+      grid.appendChild(noneBtn);
+      for (const sw of state.palette || []) {
+        const el = document.createElement('div'); el.className = 'ai-sw';
+        const hex = '#' + sw.rgba.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
+        el.style.background = hex; el.title = `${sw.name} (${hex})`;
+        el.onclick = async () => applyState(await rpc('set_color', { target: aiColorTarget, hex }));
+        grid.appendChild(el);
+      }
     } else {
       dockerBody.innerHTML = `
         <div class="d-sec"><div class="d-title">交互式特效</div><div class="d-grid">
@@ -852,15 +1086,20 @@
     renderPropertyBar();
     renderDocker();
     const selObj = state.selection.length ? state.objects.find((x) => x.id === state.selection[0]) : null;
-    stFill.style.background = selObj && selObj.style.fill ? rgbaCss(selObj.style.fill) : 'transparent';
-    stStroke.style.background = selObj && selObj.style.stroke ? rgbaCss(selObj.style.stroke) : 'transparent';
+    const fCss = selObj && selObj.style.fill ? rgbaCss(selObj.style.fill) : 'transparent';
+    const sCss = selObj && selObj.style.stroke ? rgbaCss(selObj.style.stroke) : 'transparent';
+    stFill.style.background = fCss;
+    stStroke.style.background = sCss;
+    aiFillSq.style.background = fCss;
+    aiStrokeSq.style.borderColor = selObj && selObj.style.stroke ? sCss : '#111';
     stSw.textContent = selObj ? `${selObj.style.stroke_width}pt` : '无';
 
     pageBar.innerHTML = '';
     for (const p of state.pages) {
       const b = document.createElement('button');
       b.className = 'pg-tab' + (p.index === state.active_page ? ' active' : '');
-      b.textContent = p.name; b.onclick = async () => applyState(await rpc('switch_page', { index: p.index }));
+      b.textContent = uiMode === 'ai' ? `画板 ${p.index + 1}` : p.name;
+      b.onclick = async () => applyState(await rpc('switch_page', { index: p.index }));
       pageBar.appendChild(b);
     }
     const addB = document.createElement('button');
@@ -952,7 +1191,10 @@
   document.getElementById('mFront').onclick = async () => applyState(await rpc('reorder', { dir: 'front' }));
   document.getElementById('mBack').onclick = async () => applyState(await rpc('reorder', { dir: 'back' }));
   document.getElementById('mCurve').onclick = async () => { setTool('node'); applyState(await rpc('convert_to_curves')); };
-  document.getElementById('mPowerClip').onclick = async () => applyState(await rpc('powerclip_place'));
+  document.getElementById('mOffsetPath').onclick = async () => applyState(await rpc('ai_offset_path', { delta: 14 }));
+  document.getElementById('mPowerClip').onclick = async () => applyState(await rpc(uiMode === 'ai' ? 'ai_clipping_mask' : 'powerclip_place'));
+  document.getElementById('mReleaseClip').onclick = async () => applyState(await rpc('ai_release_clipping_mask'));
+  document.getElementById('mCompound').onclick = async () => applyState(await rpc('ai_compound_path'));
   document.getElementById('mContour').onclick = async () => applyState(await rpc('effect_contour', { steps: 3, offset: 12 }));
   document.getElementById('mBlend').onclick = async () => applyState(await rpc('effect_blend', { steps: 5 }));
   document.getElementById('mEnvelope').onclick = async () => applyState(await rpc('effect_envelope_perspective'));
@@ -1132,14 +1374,23 @@
     else if (e.ctrlKey && e.key.toLowerCase() === 'g') { e.preventDefault(); rpc('group_selected').then(applyState); }
     else if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); rpc('ungroup_selected').then(applyState); }
     else if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); doImportSvg(); }
+    else if (e.ctrlKey && e.key === '7') { e.preventDefault(); rpc('ai_clipping_mask').then(applyState); }
+    else if (e.ctrlKey && e.key === '8') { e.preventDefault(); rpc('ai_compound_path').then(applyState); }
+    else if (e.shiftKey && e.key.toLowerCase() === 'x') { document.getElementById('aiSwapFS').click(); }
     else if (e.key === 'Delete') doDel();
     else if (!e.ctrlKey && !e.metaKey) {
-      const map = { v: 'select', a: 'node', p: 'pen', f: 'freehand', k: 'knife', r: 'rect', o: 'ellipse', s: 'star', y: 'polygon', g: 'spiral', d: 'graph_paper', t: 'text', h: 'pan' };
-      if (map[e.key.toLowerCase()]) setTool(map[e.key.toLowerCase()]);
+      const k = e.key.toLowerCase();
+      if (uiMode === 'ai' && k === 'x') { setAiColorTarget(aiColorTarget === 'fill' ? 'stroke' : 'fill'); renderDocker(); return; }
+      if (uiMode === 'ai' && k === 'd') { document.getElementById('aiDefFS').click(); return; }
+      const map = uiMode === 'ai'
+        ? { v: 'select', a: 'node', p: 'pen', n: 'freehand', c: 'knife', m: 'rect', l: 'ellipse', s: 'star', y: 'polygon', g: 'spiral', t: 'text', h: 'pan' }
+        : { v: 'select', a: 'node', p: 'pen', f: 'freehand', k: 'knife', r: 'rect', o: 'ellipse', s: 'star', y: 'polygon', g: 'spiral', d: 'graph_paper', t: 'text', h: 'pan' };
+      if (map[k]) setTool(map[k]);
     }
   });
 
   window.addEventListener('resize', render);
+  setUiMode(uiMode);
 
   fetch('/api/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"method":"get_state","params":{}}' })
     .then((r) => r.ok ? r.json() : Promise.reject())
