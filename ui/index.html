@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VectorDraw Studio — CorelDRAW-Style Open Source Vector Suite</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="menubar">
+    <div class="brand"><div class="logo">VD</div><span>VectorDraw Studio</span><span class="badge">CorelDRAW Shell · VectorFilm Core</span></div>
+    <div class="menu-actions">
+      <button class="mbtn" id="btnUndo" title="Ctrl+Z">↶ 撤销</button>
+      <button class="mbtn" id="btnRedo" title="Ctrl+Y">↷ 重做</button>
+      <span class="sep"></span>
+      <button class="mbtn" id="btnExportSvg">导出 SVG</button>
+      <button class="mbtn" id="btnExportPdf">导出印刷 PDF (CMYK)</button>
+      <button class="mbtn primary" id="btnExportVf">发送到 VectorFilm 动画</button>
+    </div>
+  </header>
+
+  <div class="propbar">
+    <span class="grp-lbl">造型布尔:</span>
+    <button class="pbtn" data-shape="weld">焊接</button>
+    <button class="pbtn" data-shape="trim">修剪</button>
+    <button class="pbtn" data-shape="intersect">相交</button>
+    <button class="pbtn" data-shape="simplify">简化</button>
+    <button class="pbtn" data-shape="front_minus_back">前减后</button>
+    <button class="pbtn" data-shape="back_minus_front">后减前</button>
+    <button class="pbtn" data-shape="boundary">创建边界</button>
+    <span class="sep"></span>
+    <span class="grp-lbl">交互特效:</span>
+    <button class="pbtn" id="btnContour">轮廓图</button>
+    <button class="pbtn" id="btnBlend">调和</button>
+    <button class="pbtn" id="btnExtrude">2.5D 立体化</button>
+    <button class="pbtn" id="btnEnvelope">封套透视</button>
+    <span class="sep"></span>
+    <button class="pbtn" id="btnCurve">转曲 (Ctrl+Q)</button>
+    <button class="pbtn" data-align="left">左对齐</button>
+    <button class="pbtn" data-align="center_x">水平居中</button>
+    <button class="pbtn" data-align="top">顶对齐</button>
+    <button class="pbtn danger" id="btnDelete">删除</button>
+  </div>
+
+  <div class="workspace">
+    <aside class="toolbox">
+      <button class="tbtn active" data-tool="select" title="挑选工具 (V)">↖</button>
+      <button class="tbtn" data-tool="node" title="形状/节点工具 (A)">❖</button>
+      <button class="tbtn" data-tool="rect" title="矩形工具 (R)">▭</button>
+      <button class="tbtn" data-tool="ellipse" title="椭圆形工具 (O)">◯</button>
+      <button class="tbtn" data-tool="star" title="星形工具 (S)">★</button>
+      <button class="tbtn" data-tool="polygon" title="多边形工具 (Y)">⬡</button>
+      <button class="tbtn" data-tool="text" title="文本工具 (T)">T</button>
+      <button class="tbtn" data-tool="pan" title="平移视图 (H)">✋</button>
+    </aside>
+
+    <main class="stage-area">
+      <div class="canvas-wrap"><canvas id="canvas"></canvas></div>
+      <div class="page-bar" id="pageBar"></div>
+    </main>
+
+    <aside class="docker">
+      <div class="docker-hd"><span>对象管理器</span><span id="objCount">0</span></div>
+      <div class="layer-list" id="layerList"></div>
+      <div class="docker-info" id="dockerInfo">
+        左键点击右侧色板设<strong>填充色</strong>，右键点击设<strong>轮廓描边色</strong>。Shift+点击可多选对象执行布尔/调和/对齐。
+      </div>
+    </aside>
+
+    <aside class="palette" id="palette" title="左键填充 / 右键描边"></aside>
+  </div>
+
+  <footer class="statusbar">
+    <span id="stTool">工具: 挑选工具 (V)</span>
+    <span id="stCoord">X: 0.0  Y: 0.0  |  缩放: 100%</span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
