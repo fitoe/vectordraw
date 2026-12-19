@@ -579,6 +579,67 @@
   const RULER = 20;
   let state = null, tool = 'select', dockerTab = 'objects', zoom = 0.9, panX = 56, panY = 30;
   let drag = null, activeNodeIdx = 0, penDraft = null, freehandPts = null;
+  let hoverMeasure = null; // { a: bounds, b: bounds } when Alt is held over another object
+
+  function hitTestObject(o, wx, wy) {
+    if (!o.visible) return false;
+    const [x0, y0, x1, y1] = o.bounds;
+    if (wx < x0 - 6 / zoom || wx > x1 + 6 / zoom || wy < y0 - 6 / zoom || wy > y1 + 6 / zoom) return false;
+    if (o.kind.kind === 'text' || o.kind.kind === 'path_text' || !o.svg_d) return true;
+    try {
+      const p2d = new Path2D(o.svg_d);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const hitFill = o.style.fill && ctx.isPointInPath(p2d, wx, wy);
+      ctx.lineWidth = Math.max(8 / zoom, o.style.stroke_width || 2);
+      const hitStroke = (o.style.stroke || !o.style.fill) && ctx.isPointInStroke(p2d, wx, wy);
+      ctx.restore();
+      return !!(hitFill || hitStroke);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function drawRedlineDistance(a, b) {
+    const [ax0, ay0, ax1, ay1] = a, [bx0, by0, bx1, by1] = b;
+    ctx.save();
+    ctx.strokeStyle = '#ef4444'; ctx.fillStyle = '#ef4444'; ctx.lineWidth = 1.2 / zoom;
+    ctx.font = `700 ${10 / zoom}px monospace`;
+    // Horizontal gap
+    if (bx0 > ax1 || ax0 > bx1) {
+      const lx = bx0 > ax1 ? ax1 : bx1, rx = bx0 > ax1 ? bx0 : ax0, ym = (Math.max(ay0, by0) + Math.min(ay1, by1)) / 2 || (ay0 + ay1) / 2;
+      ctx.beginPath(); ctx.moveTo(lx, ym); ctx.lineTo(rx, ym); ctx.stroke();
+      ctx.fillText(`${Math.round(rx - lx)}px`, (lx + rx) / 2 - 12 / zoom, ym - 4 / zoom);
+    }
+    // Vertical gap
+    if (by0 > ay1 || ay0 > by1) {
+      const ty = by0 > ay1 ? ay1 : by1, by = by0 > ay1 ? by0 : ay0, xm = (Math.max(ax0, bx0) + Math.min(ax1, bx1)) / 2 || (ax0 + ax1) / 2;
+      ctx.beginPath(); ctx.moveTo(xm, ty); ctx.lineTo(xm, by); ctx.stroke();
+      ctx.fillText(`${Math.round(by - ty)}px`, xm + 4 / zoom, (ty + by) / 2);
+    }
+    ctx.restore();
+  }
+
+  function openInlineTextEditor(obj) {
+    const [x0, y0] = obj.bounds;
+    const sx = RULER + panX + x0 * zoom, sy = RULER + panY + y0 * zoom;
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = obj.kind.content || '';
+    inp.style.cssText = `position:absolute;left:${sx}px;top:${sy}px;min-width:140px;font:700 ${(obj.kind.font_size || 28) * zoom}px Segoe UI,sans-serif;background:rgba(255,255,255,0.92);color:#111;border:1.5px solid #2563eb;border-radius:3px;padding:2px 6px;outline:none;z-index:80;`;
+    canvas.parentElement.appendChild(inp);
+    inp.focus(); inp.select();
+    const finish = async (save) => {
+      if (!inp.parentElement) return;
+      const val = inp.value; inp.remove();
+      if (save && val !== obj.kind.content) {
+        if (!useBackend) { obj.kind.content = val; render(); }
+        else { await rpc('delete_selected'); applyState(await rpc('add_object', { kind: 'text', x: obj.kind.x, y: obj.kind.y, content: val, font_size: obj.kind.font_size })); }
+      }
+    };
+    inp.onkeydown = (ev) => { if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); };
+    inp.onblur = () => finish(true);
+  }
   let uiMode = (typeof localStorage !== 'undefined' && localStorage.getItem('vd_mode')) || 'cdr';
   let aiColorTarget = 'fill'; // 'fill' | 'stroke'
   const dockerTabsEl = document.getElementById('dockerTabs');
@@ -758,6 +819,16 @@
       ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.2 / zoom; ctx.setLineDash([4 / zoom, 3 / zoom]);
       ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
     }
+    if (drag && drag.mode === 'marquee' && drag.box) {
+      const [x, y, w, h] = drag.box;
+      ctx.fillStyle = 'rgba(47, 129, 247, 0.14)'; ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = '#2f81f7'; ctx.lineWidth = 1.2 / zoom; ctx.strokeRect(x, y, w, h);
+    }
+    if (drag && drag.mode === 'rotate') {
+      ctx.fillStyle = '#2563eb'; ctx.font = `700 ${11 / zoom}px monospace`;
+      ctx.fillText(`${Math.round(drag.angle || 0)}°`, drag.cx + 12 / zoom, drag.cy - 12 / zoom);
+    }
+    if (hoverMeasure) drawRedlineDistance(hoverMeasure.a, hoverMeasure.b);
     if (penDraft && penDraft.length) {
       ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.6 / zoom;
       ctx.stroke(new Path2D(pathToSvgD({ closed: false, nodes: penDraft })));
@@ -1262,7 +1333,7 @@
     }
 
     if (tool === 'select' && state) {
-      // Check 8-handle resize first on single selection
+      // Check 8-handle resize & outside-corner rotate on single selection
       if (state.selection.length === 1) {
         const o = state.objects.find((x) => x.id === state.selection[0]);
         if (o && !o.locked) {
@@ -1273,17 +1344,28 @@
               return;
             }
           }
+          // Outside-corner rotation zone (8..24px from corners, LeaferJS / Figma / AI style)
+          const [x0, y0, x1, y1] = o.bounds, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+          for (const [kx, ky] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+            const dist = Math.hypot(kx - wx, ky - wy);
+            if (dist >= hitR && dist <= 24 / zoom) {
+              drag = { mode: 'rotate', cx, cy, startAng: Math.atan2(wy - cy, wx - cx), angle: 0 };
+              return;
+            }
+          }
         }
       }
       let hit = null;
       for (let i = state.objects.length - 1; i >= 0; i--) {
-        const [x0, y0, x1, y1] = state.objects[i].bounds;
-        if (wx >= x0 - 4 && wx <= x1 + 4 && wy >= y0 - 4 && wy <= y1 + 4) { hit = state.objects[i]; break; }
+        if (hitTestObject(state.objects[i], wx, wy)) { hit = state.objects[i]; break; }
       }
       if (hit) {
         applyState(await rpc('select', { ids: e.shiftKey ? Array.from(new Set([...state.selection, hit.id])) : [hit.id] }));
         drag = { mode: 'move', ox: wx, oy: wy };
-      } else applyState(await rpc('select', { ids: [] }));
+      } else {
+        applyState(await rpc('select', { ids: [] }));
+        drag = { mode: 'marquee', ox: wx, oy: wy, box: [wx, wy, 0, 0] };
+      }
       return;
     }
 
@@ -1309,24 +1391,52 @@
     }
   });
 
+  canvas.addEventListener('dblclick', (e) => {
+    if (!state) return;
+    const r = canvas.getBoundingClientRect(), [wx, wy] = screenToWorld(e.clientX - r.left, e.clientY - r.top);
+    for (let i = state.objects.length - 1; i >= 0; i--) {
+      const o = state.objects[i];
+      if (o.kind.kind === 'text' && hitTestObject(o, wx, wy)) { openInlineTextEditor(o); return; }
+    }
+  });
+
   canvas.addEventListener('pointermove', (e) => {
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const [wx, wy] = screenToWorld(sx, sy);
     stCoord.textContent = `${wx.toFixed(1)}, ${wy.toFixed(1)}`;
+    // Alt hover smart redline distance measurement
+    if (!drag && e.altKey && state && state.selection.length === 1) {
+      const sel = state.objects.find((x) => x.id === state.selection[0]);
+      const hov = state.objects.slice().reverse().find((x) => x.id !== sel.id && hitTestObject(x, wx, wy));
+      hoverMeasure = (sel && hov) ? { a: sel.bounds, b: hov.bounds } : null;
+      render(); return;
+    } else if (hoverMeasure) { hoverMeasure = null; render(); }
+
     if (!drag) return;
     if (drag.mode === 'pan') { panX = drag.ox + (sx - drag.sx); panY = drag.oy + (sy - drag.sy); render(); }
-    else if (drag.mode === 'draw') {
-      const x = Math.min(drag.ox, wx), y = Math.min(drag.oy, wy);
-      drag.previewBox = [x, y, Math.max(2, Math.abs(wx - drag.ox)), Math.max(2, Math.abs(wy - drag.oy))];
+    else if (drag.mode === 'marquee') {
+      drag.box = [Math.min(drag.ox, wx), Math.min(drag.oy, wy), Math.abs(wx - drag.ox), Math.abs(wy - drag.oy)];
       render();
+    } else if (drag.mode === 'rotate') {
+      let deg = ((Math.atan2(wy - drag.cy, wx - drag.cx) - drag.startAng) * 180) / Math.PI;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      drag.angle = deg; render();
+    } else if (drag.mode === 'draw') {
+      const x = Math.min(drag.ox, wx), y = Math.min(drag.oy, wy);
+      let w = Math.max(2, Math.abs(wx - drag.ox)), h = Math.max(2, Math.abs(wy - drag.oy));
+      if (e.shiftKey) { const s = Math.max(w, h); w = s; h = s; }
+      drag.previewBox = [x, y, w, h]; render();
     } else if (drag.mode === 'resize') {
       let [x0, y0, x1, y1] = drag.orig;
+      const ow = Math.max(1, x1 - x0), oh = Math.max(1, y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
       if (drag.handle.includes('w')) x0 = wx;
       if (drag.handle.includes('e')) x1 = wx;
       if (drag.handle.includes('n')) y0 = wy;
       if (drag.handle.includes('s')) y1 = wy;
-      drag.previewBox = [Math.min(x0, x1), Math.min(y0, y1), Math.max(4, Math.abs(x1 - x0)), Math.max(4, Math.abs(y1 - y0))];
-      render();
+      let nx = Math.min(x0, x1), ny = Math.min(y0, y1), nw = Math.max(4, Math.abs(x1 - x0)), nh = Math.max(4, Math.abs(y1 - y0));
+      if (e.shiftKey) { const sc = Math.max(nw / ow, nh / oh); nw = ow * sc; nh = oh * sc; }
+      if (e.altKey) { nx = cx - nw / 2; ny = cy - nh / 2; }
+      drag.previewBox = [nx, ny, nw, nh]; render();
     } else if (drag.mode === 'pen-handle' && penDraft) {
       const n = penDraft[drag.idx];
       n.handle_out = [wx, wy];
@@ -1346,6 +1456,15 @@
     if (cur.mode === 'move') {
       const dx = wx - cur.ox, dy = wy - cur.oy;
       if (Math.hypot(dx, dy) > 1.5) applyState(await rpc('move_selected', { dx, dy }));
+    } else if (cur.mode === 'marquee') {
+      const [bx, by, bw, bh] = cur.box;
+      if (bw > 4 && bh > 4 && state) {
+        const ids = state.objects.filter((o) => o.visible && o.bounds[0] <= bx + bw && o.bounds[2] >= bx && o.bounds[1] <= by + bh && o.bounds[3] >= by).map((o) => o.id);
+        applyState(await rpc('select', { ids }));
+      } else render();
+    } else if (cur.mode === 'rotate') {
+      if (Math.abs(cur.angle) > 0.5) applyState(await rpc('transform_selected', { action: 'rotate', value: cur.angle }));
+      else render();
     } else if (cur.mode === 'draw') {
       const [x, y, w, h] = cur.previewBox;
       const fw = w < 6 ? 120 : w, fh = h < 6 ? 90 : h;
