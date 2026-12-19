@@ -1,86 +1,188 @@
 :root {
-  --bg: #0f131b; --panel: #171c27; --panel-2: #1f2636;
-  --border: rgba(148,163,184,0.16); --accent: #3b82f6; --cyan: #38bdf8;
-  --text: #f1f5f9; --muted: #94a3b8;
+  --desk: #2b2d30;
+  --chrome: #383b40;
+  --chrome-dark: #2f3237;
+  --chrome-hover: #464a51;
+  --chrome-active: #1f6feb;
+  --border: #1e2024;
+  --border-soft: rgba(255, 255, 255, 0.08);
+  --text: #e6e8ec;
+  --muted: #a0a6b0;
+  --accent: #2f81f7;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
 body {
   height: 100vh; display: flex; flex-direction: column; overflow: hidden;
-  background: var(--bg); color: var(--text);
-  font-family: "Inter", "Microsoft YaHei", system-ui, sans-serif; font-size: 12px;
+  background: var(--desk); color: var(--text);
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; font-size: 12px;
 }
-.menubar {
-  height: 42px; background: var(--panel); border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: space-between; padding: 0 12px;
+
+/* 1. Classic CorelDRAW Top Menu Bar (26px) */
+.cdr-menubar {
+  height: 26px; background: var(--chrome-dark); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; padding: 0 8px;
 }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; }
-.logo {
-  width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
-  background: linear-gradient(135deg, #10b981, #3b82f6); color: #fff; font-weight: 900; font-size: 11px;
+.cdr-menus { display: flex; align-items: center; gap: 2px; height: 100%; }
+.menu-wrap { position: relative; height: 100%; display: flex; align-items: center; }
+.menu-trigger {
+  background: transparent; border: none; color: var(--text); font-size: 12px;
+  padding: 0 9px; height: 22px; border-radius: 3px; cursor: pointer;
 }
-.badge { font-size: 10.5px; color: var(--cyan); background: rgba(56,189,248,0.12); padding: 2px 7px; border-radius: 999px; font-weight: 600; }
-.menu-actions { display: flex; align-items: center; gap: 6px; }
-.propbar {
-  min-height: 38px; background: #141923; border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 5px 12px;
+.menu-trigger:hover, .menu-wrap.open .menu-trigger { background: var(--chrome-hover); }
+.menu-drop {
+  display: none; position: absolute; top: 25px; left: 0; min-width: 196px; z-index: 200;
+  background: #2f3237; border: 1px solid #181a1e; border-radius: 4px; padding: 4px 0;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.55);
 }
-.grp-lbl { color: var(--muted); font-size: 11px; margin-right: 2px; }
-.sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
-.mbtn, .pbtn {
-  background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-  border-radius: 5px; padding: 4px 8px; font-size: 11.5px; cursor: pointer;
+.menu-wrap.open .menu-drop { display: block; }
+.menu-item {
+  width: 100%; background: transparent; border: none; color: var(--text); font-size: 12px;
+  padding: 6px 14px; display: flex; justify-content: space-between; align-items: center;
+  cursor: pointer; text-align: left;
 }
-.mbtn:hover, .pbtn:hover { border-color: var(--cyan); color: #fff; }
-.mbtn.primary { background: var(--accent); border-color: transparent; color: #fff; }
-.pbtn.danger:hover { border-color: #f43f5e; color: #fda4af; }
-.workspace { flex: 1; display: grid; grid-template-columns: 48px 1fr 236px 28px; min-height: 0; }
-.toolbox {
-  background: var(--panel); border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0;
+.menu-item:hover { background: var(--accent); color: #fff; }
+.menu-item .k { color: var(--muted); font-size: 11px; margin-left: 16px; }
+.menu-item:hover .k { color: rgba(255,255,255,0.85); }
+.menu-sep { height: 1px; background: var(--border-soft); margin: 4px 8px; }
+.app-tag {
+  display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted);
 }
-.tbtn {
-  width: 34px; height: 34px; border-radius: 7px; border: 1px solid transparent;
-  background: transparent; color: var(--muted); font-size: 16px; cursor: pointer;
+.app-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+
+/* 2. Standard Toolbar (30px) */
+.cdr-stdbar {
+  height: 30px; background: var(--chrome); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 3px; padding: 0 8px;
 }
-.tbtn:hover { background: var(--panel-2); color: #fff; }
-.tbtn.active { background: rgba(59,130,246,0.22); border-color: var(--accent); color: #fff; }
-.stage-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0a0d14; }
-.canvas-wrap { flex: 1; position: relative; min-height: 0; }
-canvas#canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
-.page-bar {
-  height: 28px; background: var(--panel); border-top: 1px solid var(--border);
-  display: flex; align-items: center; gap: 4px; padding: 0 8px; overflow-x: auto;
+.ibtn {
+  height: 24px; min-width: 24px; padding: 0 6px; border: 1px solid transparent; border-radius: 3px;
+  background: transparent; color: var(--text); cursor: pointer; font-size: 11.5px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
 }
-.page-tab {
-  background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
-  border-radius: 4px; padding: 2px 10px; font-size: 11px; cursor: pointer;
+.ibtn:hover { background: var(--chrome-hover); border-color: rgba(255,255,255,0.12); }
+.ibtn.active { background: rgba(47,129,247,0.28); border-color: var(--accent); color: #fff; }
+.ibtn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.vsep { width: 1px; height: 18px; background: var(--border-soft); margin: 0 4px; }
+.cdr-select, .cdr-num {
+  height: 22px; background: #26292d; color: var(--text); border: 1px solid #1b1d21;
+  border-radius: 3px; padding: 0 5px; font-size: 11.5px; outline: none;
 }
-.page-tab.active { background: var(--accent); border-color: transparent; color: #fff; }
-.docker {
-  background: var(--panel); border-left: 1px solid var(--border);
+.cdr-num { width: 56px; text-align: right; }
+.cdr-select:focus, .cdr-num:focus { border-color: var(--accent); }
+
+/* 3. Context-Sensitive Property Bar (32px) */
+.cdr-propbar {
+  height: 32px; background: #33363b; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 6px; padding: 0 8px; overflow-x: auto;
+}
+.prop-group { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.plbl { color: var(--muted); font-size: 11px; }
+
+/* 4. Main Workspace Grid: Toolbox(36) | Canvas(1fr) | Docker(232) | Palette(26) */
+.cdr-main {
+  flex: 1; display: grid; grid-template-columns: 36px 1fr 232px 26px; min-height: 0;
+}
+
+/* Left Classic Vertical Toolbox */
+.cdr-toolbox {
+  background: var(--chrome); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0;
+}
+.tool {
+  position: relative; width: 28px; height: 28px; border-radius: 3px; border: 1px solid transparent;
+  background: transparent; color: #d1d5db; cursor: pointer; display: grid; place-items: center;
+}
+.tool:hover { background: var(--chrome-hover); color: #fff; }
+.tool.active { background: var(--chrome-active); border-color: #60a5fa; color: #fff; }
+.tool svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.tool-sep { width: 20px; height: 1px; background: var(--border-soft); margin: 3px 0; }
+
+/* Center Stage + Document Tab + Bottom Page Bar */
+.cdr-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--desk); }
+.cdr-doctabs {
+  height: 24px; background: #2c2f34; border-bottom: 1px solid var(--border);
+  display: flex; align-items: flex-end; padding: 0 6px; gap: 2px;
+}
+.doctab {
+  height: 21px; padding: 0 12px; background: var(--chrome); color: #fff; font-size: 11.5px;
+  border: 1px solid var(--border); border-bottom: none; border-radius: 3px 3px 0 0;
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.cdr-canvas-wrap { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+canvas#canvas { width: 100%; height: 100%; display: block; cursor: default; }
+
+.cdr-pagebar {
+  height: 24px; background: var(--chrome-dark); border-top: 1px solid var(--border);
+  display: flex; align-items: center; gap: 2px; padding: 0 6px; overflow-x: auto;
+}
+.pg-tab {
+  height: 19px; padding: 0 10px; background: #2b2e33; color: var(--muted);
+  border: 1px solid var(--border); border-radius: 2px; font-size: 11px; cursor: pointer;
+}
+.pg-tab.active { background: #e6e8ec; color: #111; font-weight: 600; border-color: #cbd5e1; }
+.pg-add {
+  height: 19px; width: 22px; background: transparent; color: var(--muted);
+  border: 1px solid transparent; border-radius: 2px; cursor: pointer; font-size: 13px;
+}
+.pg-add:hover { background: var(--chrome-hover); color: #fff; }
+
+/* Right Docker Panel (3 Clean Tabs) */
+.cdr-docker {
+  background: var(--chrome); border-left: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0;
 }
-.docker-hd {
-  padding: 9px 11px; font-weight: 700; font-size: 11.5px; color: var(--muted);
-  border-bottom: 1px solid var(--border); display: flex; justify-content: space-between;
+.docker-tabs {
+  display: flex; background: var(--chrome-dark); border-bottom: 1px solid var(--border);
 }
-.layer-list { flex: 1; overflow: auto; padding: 7px; display: flex; flex-direction: column; gap: 4px; }
-.layer-item {
-  padding: 6px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid transparent;
-  display: flex; justify-content: space-between; align-items: center; cursor: pointer;
+.dtab {
+  flex: 1; height: 26px; background: transparent; border: none; border-bottom: 2px solid transparent;
+  color: var(--muted); font-size: 11.5px; cursor: pointer;
 }
-.layer-item.sel { border-color: var(--cyan); background: rgba(56,189,248,0.14); }
-.docker-info { padding: 9px 11px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; line-height: 1.6; }
-.palette {
-  background: #121620; border-left: 1px solid var(--border);
-  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; overflow-y: auto;
+.dtab:hover { color: #fff; }
+.dtab.active { color: #fff; border-bottom-color: var(--accent); background: var(--chrome); font-weight: 600; }
+.docker-body { flex: 1; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.layer-row {
+  padding: 5px 8px; border-radius: 3px; background: #2f3237; border: 1px solid transparent;
+  display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-size: 11.5px;
 }
-.swatch {
-  width: 18px; height: 18px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.2); cursor: pointer;
+.layer-row:hover { border-color: rgba(255,255,255,0.16); }
+.layer-row.sel { background: rgba(47,129,247,0.25); border-color: var(--accent); color: #fff; }
+.d-sec {
+  background: #31343a; border: 1px solid var(--border-soft); border-radius: 4px; padding: 8px;
+  display: flex; flex-direction: column; gap: 6px;
 }
-.swatch:hover { transform: scale(1.16); border-color: #fff; }
-.statusbar {
-  height: 24px; background: #10141d; border-top: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: space-between; padding: 0 12px;
-  color: var(--muted); font-size: 11px;
+.d-title { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.d-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.d-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.dbtn {
+  height: 25px; background: #3e4249; color: var(--text); border: 1px solid #23262b;
+  border-radius: 3px; font-size: 11.5px; cursor: pointer; padding: 0 8px;
 }
+.dbtn:hover { background: #4b5059; border-color: rgba(255,255,255,0.2); }
+
+/* Rightmost Classic CorelDRAW Vertical CMYK Palette */
+.cdr-palette {
+  background: #2c2f34; border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; overflow-y: auto;
+}
+.sw {
+  width: 18px; height: 18px; border: 1px solid rgba(0,0,0,0.45); cursor: pointer; position: relative;
+}
+.sw:hover { outline: 1px solid #fff; z-index: 2; }
+.sw-none {
+  background: #fff;
+}
+.sw-none::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(to top right, transparent 44%, #dc2626 45%, #dc2626 55%, transparent 56%);
+}
+
+/* 5. Classic CorelDRAW Status Bar (24px) */
+.cdr-status {
+  height: 24px; background: var(--chrome-dark); border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; padding: 0 10px;
+  font-size: 11px; color: var(--muted);
+}
+.st-right { display: flex; align-items: center; gap: 14px; }
+.st-swatch { display: inline-flex; align-items: center; gap: 5px; color: var(--text); }
+.st-box { width: 14px; height: 12px; border: 1px solid rgba(255,255,255,0.35); display: inline-block; }

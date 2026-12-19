@@ -1,121 +1,179 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>VectorDraw Studio — CorelDRAW-Style Open Source Vector Suite</title>
+  <title>VectorDraw Studio 鈥?CorelDRAW 椋庢牸鍦ㄧ嚎鐭㈤噺璁捐杞欢</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <header class="menubar">
-    <div class="brand">
-      <div class="logo">VD</div>
-      <span>VectorDraw Studio</span>
-      <select id="pagePreset" class="mbtn" title="页面尺寸预设">
-        <option value="default">画板 960×540</option>
-        <option value="a4">A4 纵向 (mm)</option>
-        <option value="a4_landscape">A4 横向 (mm)</option>
-        <option value="business_card">名片 90×54mm</option>
-        <option value="1080p">1080p 屏幕</option>
-      </select>
-      <button class="mbtn" id="btnFlipPage" title="横竖版面切换">⇄ 翻转版面</button>
-      <button class="mbtn" id="btnAddGuide" title="添加垂直参考线">┼ 参考线</button>
+  <!-- 1. Classic Menu Bar -->
+  <header class="cdr-menubar">
+    <div class="cdr-menus" id="cdrMenus">
+      <div class="menu-wrap">
+        <button class="menu-trigger">鏂囦欢(F)</button>
+        <div class="menu-drop">
+          <button class="menu-item" id="mSaveVdraw"><span>淇濆瓨宸ョ▼ (.vdraw)</span><span class="k">Ctrl+S</span></button>
+          <button class="menu-item" id="mLoadVdraw"><span>鎵撳紑宸ョ▼ (.vdraw)</span><span class="k">Ctrl+O</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="mExpSvg"><span>瀵煎嚭 SVG 鐭㈤噺</span></button>
+          <button class="menu-item" id="mExpPdf"><span>鍙戝竷涓哄嵃鍒?PDF (CMYK)</span></button>
+          <button class="menu-item" id="mExpEps"><span>瀵煎嚭 PostScript EPS</span></button>
+          <button class="menu-item" id="mExpPng"><span>瀵煎嚭 PNG 浣嶅浘</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="mExpVf"><span>鍙戦€佸埌 VectorFilm 鍔ㄧ敾</span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-trigger">缂栬緫(E)</button>
+        <div class="menu-drop">
+          <button class="menu-item" id="mUndo"><span>鎾ら攢</span><span class="k">Ctrl+Z</span></button>
+          <button class="menu-item" id="mRedo"><span>閲嶅仛</span><span class="k">Ctrl+Y</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="mDup"><span>鍐嶅埗</span><span class="k">Ctrl+D</span></button>
+          <button class="menu-item" id="mDel"><span>鍒犻櫎</span><span class="k">Del</span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-trigger">瑙嗗浘(V)</button>
+        <div class="menu-drop">
+          <button class="menu-item" id="mZoom100"><span>100% 瀹為檯澶у皬</span></button>
+          <button class="menu-item" id="mZoomFit"><span>閫傚悎椤甸潰绐楀彛</span><span class="k">F4</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="mAddGuideV"><span>娣诲姞鍨傜洿鍙傝€冪嚎</span></button>
+          <button class="menu-item" id="mAddGuideH"><span>娣诲姞姘村钩鍙傝€冪嚎</span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-trigger">鐗堥潰(L)</button>
+        <div class="menu-drop">
+          <button class="menu-item" id="mAddPage"><span>鎻掑叆鏂伴〉闈?/span></button>
+          <button class="menu-item" id="mFlipPage"><span>鍒囨崲妯悜 / 绾靛悜</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" data-preset="a4"><span>A4 绾稿紶 (210脳297mm)</span></button>
+          <button class="menu-item" data-preset="business_card"><span>鏍囧噯鍚嶇墖 (90脳54mm)</span></button>
+          <button class="menu-item" data-preset="1080p"><span>1080p 灞忓箷鐢绘澘</span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-trigger">瀵硅薄(O)</button>
+        <div class="menu-drop">
+          <button class="menu-item" id="mGroup"><span>缁勫悎瀵硅薄</span><span class="k">Ctrl+G</span></button>
+          <button class="menu-item" id="mUngroup"><span>鍙栨秷缁勫悎</span><span class="k">Ctrl+U</span></button>
+          <button class="menu-item" id="mLock"><span>閿佸畾 / 瑙ｉ攣</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="mFront"><span>缃簬鍥惧眰椤跺眰</span><span class="k">Shift+PgUp</span></button>
+          <button class="menu-item" id="mBack"><span>缃簬鍥惧眰搴曞眰</span><span class="k">Shift+PgDn</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="mCurve"><span>杞崲涓烘洸绾?/span><span class="k">Ctrl+Q</span></button>
+          <button class="menu-item" id="mPowerClip"><span>PowerClip 缃簬鍥炬枃妗嗗唴閮?/span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-trigger">鏁堟灉(C)</button>
+        <div class="menu-drop">
+          <button class="menu-item" id="mContour"><span>杞粨鍥?(Contour)</span></button>
+          <button class="menu-item" id="mBlend"><span>璋冨拰 (Blend)</span></button>
+          <button class="menu-item" id="mEnvelope"><span>灏佸閫忚 (Envelope)</span></button>
+          <button class="menu-item" id="mExtrude"><span>绔嬩綋鍖?(2.5D Extrude)</span></button>
+          <button class="menu-item" id="mShadow"><span>闃村奖 (Drop Shadow)</span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-trigger">鏂囨湰(T)</button>
+        <div class="menu-drop">
+          <button class="menu-item" id="mPathText"><span>浣挎枃鏈€傚悎璺緞 (Fit Text to Path)</span></button>
+        </div>
+      </div>
     </div>
-    <div class="menu-actions">
-      <button class="mbtn" id="btnUndo" title="Ctrl+Z">↶ 撤销</button>
-      <button class="mbtn" id="btnRedo" title="Ctrl+Y">↷ 重做</button>
-      <span class="sep"></span>
-      <button class="mbtn" id="btnSaveVdraw">保存 .vdraw</button>
-      <button class="mbtn" id="btnLoadVdraw">打开 .vdraw</button>
-      <input type="file" id="vdrawFile" accept=".vdraw,.json" style="display:none" />
-      <span class="sep"></span>
-      <button class="mbtn" id="btnExportSvg">SVG</button>
-      <button class="mbtn" id="btnExportPdf">PDF (CMYK)</button>
-      <button class="mbtn" id="btnExportEps">EPS</button>
-      <button class="mbtn" id="btnExportPng">PNG</button>
-      <button class="mbtn primary" id="btnExportVf">VectorFilm 动画</button>
+    <div class="app-tag">
+      <span class="app-dot"></span>
+      <a href="./index.html" style="color:inherit;text-decoration:none;">VectorDraw Studio</a>
     </div>
+    <input type="file" id="vdrawFile" accept=".vdraw,.json" style="display:none" />
   </header>
 
-  <div class="propbar">
-    <span class="grp-lbl">变换与组织:</span>
-    <button class="pbtn" id="btnDup" title="Ctrl+D">再制</button>
-    <button class="pbtn" data-xf="rotate" data-val="15">旋转+15°</button>
-    <button class="pbtn" data-xf="mirror_h" data-val="0">水平镜像</button>
-    <button class="pbtn" data-xf="mirror_v" data-val="0">垂直镜像</button>
-    <button class="pbtn" data-xf="skew_x" data-val="12">倾斜</button>
-    <button class="pbtn" id="btnGroup" title="Ctrl+G">编组</button>
-    <button class="pbtn" id="btnUngroup" title="Ctrl+U">解组</button>
-    <button class="pbtn" id="btnLock">锁定</button>
-    <button class="pbtn" data-z="front">置顶</button>
-    <button class="pbtn" data-z="back">置底</button>
-    <span class="sep"></span>
-    <span class="grp-lbl">7 造型布尔:</span>
-    <button class="pbtn" data-shape="weld">焊接</button>
-    <button class="pbtn" data-shape="trim">修剪</button>
-    <button class="pbtn" data-shape="intersect">相交</button>
-    <button class="pbtn" data-shape="simplify">简化</button>
-    <button class="pbtn" data-shape="front_minus_back">前减后</button>
-    <button class="pbtn" data-shape="back_minus_front">后减前</button>
-    <button class="pbtn" data-shape="boundary">边界</button>
-    <span class="sep"></span>
-    <span class="grp-lbl">特效与填充:</span>
-    <button class="pbtn" id="btnGrad">渐变填充</button>
-    <button class="pbtn" id="btnDash">虚线轮廓</button>
-    <button class="pbtn" id="btnShadow">阴影</button>
-    <button class="pbtn" id="btnContour">轮廓图</button>
-    <button class="pbtn" id="btnBlend">调和</button>
-    <button class="pbtn" id="btnExtrude">2.5D立体</button>
-    <button class="pbtn" id="btnEnvelope">封套</button>
-    <button class="pbtn" id="btnPowerClip" title="先选内容对象，Shift再选容器">PowerClip</button>
-    <button class="pbtn" id="btnPathText">路径文字</button>
-    <button class="pbtn" id="btnKnife">刻刀切分</button>
-    <button class="pbtn" id="btnCurve">转曲</button>
-    <span class="sep"></span>
-    <button class="pbtn" data-align="left">左对齐</button>
-    <button class="pbtn" data-align="center_x">居中</button>
-    <button class="pbtn" data-dist="h">水平分布</button>
-    <button class="pbtn danger" id="btnDelete">删除</button>
+  <!-- 2. Standard Toolbar (Clean Icons Only) -->
+  <div class="cdr-stdbar">
+    <button class="ibtn" id="bSave" title="淇濆瓨 .vdraw"><svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg></button>
+    <button class="ibtn" id="bOpen" title="鎵撳紑 .vdraw"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></button>
+    <div class="vsep"></div>
+    <button class="ibtn" id="bUndo" title="鎾ら攢 (Ctrl+Z)"><svg viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></button>
+    <button class="ibtn" id="bRedo" title="閲嶅仛 (Ctrl+Y)"><svg viewBox="0 0 24 24"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg></button>
+    <div class="vsep"></div>
+    <button class="ibtn" id="bDup" title="鍐嶅埗 (Ctrl+D)"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+    <button class="ibtn" id="bDel" title="鍒犻櫎 (Del)"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></button>
+    <div class="vsep"></div>
+    <select id="zoomSelect" class="cdr-select" title="缂╂斁姣斾緥">
+      <option value="0.5">50%</option>
+      <option value="0.75">75%</option>
+      <option value="0.9" selected>90%</option>
+      <option value="1">100%</option>
+      <option value="1.5">150%</option>
+      <option value="2">200%</option>
+    </select>
+    <div class="vsep"></div>
+    <button class="ibtn" id="bExpSvg" title="瀵煎嚭 SVG">SVG</button>
+    <button class="ibtn" id="bExpPdf" title="鍙戝竷鍗板埛 CMYK PDF">PDF</button>
+    <button class="ibtn" id="bExpVf" title="瀵煎嚭 VectorFilm 鍔ㄧ敾" style="color:#60a5fa;">VectorFilm</button>
   </div>
 
-  <div class="workspace">
-    <aside class="toolbox">
-      <button class="tbtn active" data-tool="select" title="挑选工具 (V)">↖</button>
-      <button class="tbtn" data-tool="node" title="形状/节点工具 (A) — 拖拽贝塞尔锚点">❖</button>
-      <button class="tbtn" data-tool="rect" title="矩形/圆角矩形 (R)">▭</button>
-      <button class="tbtn" data-tool="ellipse" title="椭圆形 (O)">◯</button>
-      <button class="tbtn" data-tool="star" title="星形 (S)">★</button>
-      <button class="tbtn" data-tool="polygon" title="多边形 (Y)">⬡</button>
-      <button class="tbtn" data-tool="spiral" title="螺旋线 (G)">🌀</button>
-      <button class="tbtn" data-tool="graph_paper" title="图纸网格 (D)">▦</button>
-      <button class="tbtn" data-tool="text" title="美术字文本 (T)">T</button>
-      <button class="tbtn" data-tool="pan" title="平移画布 (H)">✋</button>
+  <!-- 3. Context-Sensitive Property Bar (Dynamically switches by selection!) -->
+  <div class="cdr-propbar" id="propBar"></div>
+
+  <!-- 4. Main CorelDRAW Workspace -->
+  <div class="cdr-main">
+    <!-- Left Classic Vertical Toolbox (Monochrome Vector Icons) -->
+    <aside class="cdr-toolbox" id="toolbox">
+      <button class="tool active" data-tool="select" title="鎸戦€夊伐鍏?(V)"><svg viewBox="0 0 24 24"><path d="M4 3l7.5 18 2.5-6.5L20.5 12 4 3z"/></svg></button>
+      <button class="tool" data-tool="node" title="褰㈢姸 / 鑺傜偣宸ュ叿 (A)"><svg viewBox="0 0 24 24"><path d="M4 18C8 6 16 6 20 18"/><rect x="2" y="16" width="4" height="4"/><rect x="18" y="16" width="4" height="4"/><circle cx="12" cy="9" r="2.2"/></svg></button>
+      <button class="tool" data-tool="knife" title="鍒诲垁鍒囧垎宸ュ叿 (K)"><svg viewBox="0 0 24 24"><path d="M19 5L5 19"/><path d="M14 4l6 6-8 8-6-6 8-8z"/></svg></button>
+      <button class="tool" data-tool="pan" title="骞崇Щ瑙嗗浘 (H)"><svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 21h9a4 4 0 0 0 4-4v-4a2 2 0 0 0-2-2z"/></svg></button>
+      <div class="tool-sep"></div>
+      <button class="tool" data-tool="rect" title="鐭╁舰宸ュ叿 (R)"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></svg></button>
+      <button class="tool" data-tool="ellipse" title="妞渾褰㈠伐鍏?(O)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="6.5"/></svg></button>
+      <button class="tool" data-tool="polygon" title="澶氳竟褰㈠伐鍏?(Y)"><svg viewBox="0 0 24 24"><polygon points="12 3 20 8 20 16 12 21 4 16 4 8"/></svg></button>
+      <button class="tool" data-tool="star" title="鏄熷舰宸ュ叿 (S)"><svg viewBox="0 0 24 24"><polygon points="12 2 15 9 22 9.5 16.5 14 18 21 12 17.5 6 21 7.5 14 2 9.5 9 9"/></svg></button>
+      <button class="tool" data-tool="spiral" title="铻烘棆绾垮伐鍏?(G)"><svg viewBox="0 0 24 24"><path d="M12 12a1 1 0 1 0 1-1 3 3 0 1 0 3 3 6 6 0 1 0-6 6 9 9 0 1 0-9-9"/></svg></button>
+      <button class="tool" data-tool="graph_paper" title="鍥剧焊缃戞牸宸ュ叿 (D)"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/></svg></button>
+      <div class="tool-sep"></div>
+      <button class="tool" data-tool="text" title="鏂囨湰宸ュ叿 (T)"><svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="9" y1="20" x2="15" y2="20"/></svg></button>
     </aside>
 
-    <main class="stage-area">
-      <div class="canvas-wrap"><canvas id="canvas"></canvas></div>
-      <div class="page-bar" id="pageBar"></div>
+    <!-- Center Document Tab + White Page Canvas + Bottom Page Bar -->
+    <main class="cdr-center">
+      <div class="cdr-doctabs">
+        <div class="doctab" id="docTabTitle">鏈懡鍚?1.vdraw</div>
+      </div>
+      <div class="cdr-canvas-wrap"><canvas id="canvas"></canvas></div>
+      <div class="cdr-pagebar" id="pageBar"></div>
     </main>
 
-    <aside class="docker">
-      <div class="docker-hd"><span>对象管理器</span><span id="objCount">0</span></div>
-      <div class="layer-list" id="layerList"></div>
-      <div class="docker-info" id="dockerInfo">
-        <div><strong>CorelDRAW 快捷键与操作：</strong></div>
-        <div>• 右侧色板：左键设填充 / 右键设描边，顶部 ✕ 清除颜色</div>
-        <div>• Shift + 点击多选，执行 7 种布尔、调和、编组、PowerClip 或分布</div>
-        <div>• 节点工具 (A) 直接拖拽曲线锚点实时变形</div>
+    <!-- Right Dockers (Objects / Properties / Effects) -->
+    <aside class="cdr-docker">
+      <div class="docker-tabs">
+        <button class="dtab active" data-dtab="objects">瀵硅薄</button>
+        <button class="dtab" data-dtab="props">灞炴€?/button>
+        <button class="dtab" data-dtab="effects">閫犲瀷/鐗规晥</button>
       </div>
+      <div class="docker-body" id="dockerBody"></div>
     </aside>
 
-    <aside class="palette" id="palette" title="左键填充 / 右键描边"></aside>
+    <!-- Far-Right Signature CorelDRAW Vertical CMYK Palette -->
+    <aside class="cdr-palette" id="palette" title="宸﹂敭璁惧～鍏?/ 鍙抽敭璁捐疆寤?></aside>
   </div>
 
-  <footer class="statusbar">
-    <span id="stTool">工具: 挑选工具 (V)</span>
-    <span id="stCoord">X: 0.0  Y: 0.0  |  缩放: 100%</span>
+  <!-- 5. Classic Status Bar with Fill & Outline Swatch Preview -->
+  <footer class="cdr-status">
+    <span id="stHint">鎸戦€夊伐鍏凤細鍗曞嚮閫夋嫨瀵硅薄锛孲hift+鍗曞嚮澶氶€夛紱鍙充晶鑹叉澘宸﹂敭濉厖銆佸彸閿疆寤?/span>
+    <div class="st-right">
+      <span id="stCoord">0.0, 0.0</span>
+      <span class="st-swatch">濉厖:<i class="st-box" id="stFill"></i></span>
+      <span class="st-swatch">杞粨:<i class="st-box" id="stStroke"></i><span id="stSw">2pt</span></span>
+    </div>
   </footer>
 
   <script src="/app.js"></script>
 </body>
 </html>
+

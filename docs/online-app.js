@@ -1,8 +1,8 @@
 (function () {
   'use strict';
 
-  // Pure-browser mirror of vectorfilm-plugin-editor's EditorSession RPC protocol
-  // so VectorDraw Studio runs 100% online on GitHub Pages with zero backend!
+  // Auto-detect: uses Rust backend `/api/rpc` when running via `cargo run`,
+  // or falls back seamlessly to built-in pure-browser session on GitHub Pages!
   const PALETTE = [
     ['Black', [0, 0, 0, 255]], ['90% Black', [26, 26, 26, 255]], ['70% Black', [77, 77, 77, 255]],
     ['50% Black', [128, 128, 128, 255]], ['20% Black', [204, 204, 204, 255]], ['White', [255, 255, 255, 255]],
@@ -19,11 +19,8 @@
     if (h.length !== 6) return [99, 102, 241, 255];
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 255];
   }
-
   function corner(x, y) { return { anchor: [x, y], handle_in: [x, y], handle_out: [x, y] }; }
-  function rectPath(x, y, w, h) {
-    return { closed: true, nodes: [corner(x, y), corner(x + w, y), corner(x + w, y + h), corner(x, y + h)] };
-  }
+  function rectPath(x, y, w, h) { return { closed: true, nodes: [corner(x, y), corner(x + w, y), corner(x + w, y + h), corner(x, y + h)] }; }
   function ellipsePath(cx, cy, rx, ry) {
     const kx = rx * 0.5522848, ky = ry * 0.5522848;
     return {
@@ -37,22 +34,16 @@
     };
   }
   function polyPath(cx, cy, r, sides, innerRatio) {
-    const isStar = innerRatio < 0.99;
-    const total = isStar ? sides * 2 : sides;
-    const nodes = [];
+    const isStar = innerRatio < 0.99, total = isStar ? sides * 2 : sides, nodes = [];
     for (let i = 0; i < total; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI * 2) / total;
-      const rad = isStar && i % 2 === 1 ? r * innerRatio : r;
+      const a = -Math.PI / 2 + (i * Math.PI * 2) / total, rad = isStar && i % 2 === 1 ? r * innerRatio : r;
       nodes.push(corner(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad));
     }
     return { closed: true, nodes };
   }
   function spiralPath(cx, cy, radius, turns) {
     const steps = Math.round(turns * 16), nodes = [];
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps, a = t * turns * Math.PI * 2, r = radius * t;
-      nodes.push(corner(cx + Math.cos(a) * r, cy + Math.sin(a) * r));
-    }
+    for (let i = 0; i <= steps; i++) { const t = i / steps, a = t * turns * Math.PI * 2, r = radius * t; nodes.push(corner(cx + Math.cos(a) * r, cy + Math.sin(a) * r)); }
     return { closed: false, nodes };
   }
   function graphPath(x, y, w, h, cols, rows) {
@@ -73,75 +64,52 @@
   }
   function pathBounds(p) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const n of p.nodes) {
-      x0 = Math.min(x0, n.anchor[0]); y0 = Math.min(y0, n.anchor[1]);
-      x1 = Math.max(x1, n.anchor[0]); y1 = Math.max(y1, n.anchor[1]);
-    }
+    for (const n of p.nodes) { x0 = Math.min(x0, n.anchor[0]); y0 = Math.min(y0, n.anchor[1]); x1 = Math.max(x1, n.anchor[0]); y1 = Math.max(y1, n.anchor[1]); }
     return isFinite(x0) ? [x0, y0, x1, y1] : [0, 0, 0, 0];
   }
   function translatePath(p, dx, dy) {
-    for (const n of p.nodes) {
-      n.anchor[0] += dx; n.anchor[1] += dy;
-      n.handle_in[0] += dx; n.handle_in[1] += dy;
-      n.handle_out[0] += dx; n.handle_out[1] += dy;
-    }
+    for (const n of p.nodes) { n.anchor[0] += dx; n.anchor[1] += dy; n.handle_in[0] += dx; n.handle_in[1] += dy; n.handle_out[0] += dx; n.handle_out[1] += dy; }
   }
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
 
   function createBrowserSession() {
     let seq = 3;
     const makePage = (name, objs) => ({
-      id: `page_${seq++}`, name, width: 960, height: 540, unit: 'px', bleed: 12,
+      id: `page_${seq++}`, name, width: 794, height: 560, unit: 'mm', bleed: 10,
       guidelines: [], objects: objs || [], selection: [], undo: [], redo: []
     });
     const seed = [
       {
-        id: 'obj_1', name: 'Hero Card', kind: { kind: 'rect' }, path: rectPath(170, 120, 260, 180),
-        style: { fill: [59, 130, 246, 255], fountain_fill: null, stroke: [147, 197, 253, 255], stroke_width: 2, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
+        id: 'obj_1', name: '矩形 1', kind: { kind: 'rect' }, path: rectPath(140, 140, 230, 170),
+        style: { fill: [0, 160, 233, 255], fountain_fill: null, stroke: [15, 23, 42, 255], stroke_width: 1.5, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
         visible: true, locked: false, group_id: null, powerclip_parent: null
       },
       {
-        id: 'obj_2', name: 'Star Emblem', kind: { kind: 'star' }, path: polyPath(580, 215, 95, 5, 0.45),
-        style: { fill: [245, 158, 11, 255], fountain_fill: null, stroke: [254, 240, 138, 255], stroke_width: 2, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
+        id: 'obj_2', name: '星形 1', kind: { kind: 'star' }, path: polyPath(490, 230, 95, 5, 0.45),
+        style: { fill: [245, 158, 11, 255], fountain_fill: null, stroke: [15, 23, 42, 255], stroke_width: 1.5, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
         visible: true, locked: false, group_id: null, powerclip_parent: null
       }
     ];
-    let pages = [makePage('Page 1', seed)];
-    let activePage = 0;
+    let pages = [makePage('页面 1', seed)], activePage = 0;
+    const doc = () => pages[activePage];
+    const pushUndo = () => { const d = doc(); d.undo.push(clone(d.objects)); if (d.undo.length > 80) d.undo.shift(); d.redo = []; };
+    const getBounds = (o) => o.kind.kind === 'text' ? [o.kind.x, o.kind.y, o.kind.x + o.kind.content.length * o.kind.font_size * 0.65, o.kind.y + o.kind.font_size] : pathBounds(o.path);
 
-    function doc() { return pages[activePage]; }
-    function pushUndo() { const d = doc(); d.undo.push(clone(d.objects)); if (d.undo.length > 80) d.undo.shift(); d.redo = []; }
-    function getBounds(o) {
-      if (o.kind.kind === 'text') return [o.kind.x, o.kind.y, o.kind.x + o.kind.content.length * o.kind.font_size * 0.65, o.kind.y + o.kind.font_size];
-      return pathBounds(o.path);
-    }
     function snapshot() {
       const d = doc();
       const objects = d.objects.map((o) => {
         let path_glyphs = null;
         if (o.kind.kind === 'path_text' && o.path.nodes.length >= 2) {
-          const chars = Array.from(o.kind.content);
-          const a = o.path.nodes[0], b = o.path.nodes[1];
-          const ev = (t) => {
-            const mt = 1 - t;
-            return [
-              mt * mt * mt * a.anchor[0] + 3 * mt * mt * t * a.handle_out[0] + 3 * mt * t * t * b.handle_in[0] + t * t * t * b.anchor[0],
-              mt * mt * mt * a.anchor[1] + 3 * mt * mt * t * a.handle_out[1] + 3 * mt * t * t * b.handle_in[1] + t * t * t * b.anchor[1]
-            ];
-          };
-          path_glyphs = chars.map((ch, idx) => {
-            const t = chars.length === 1 ? 0.5 : idx / (chars.length - 1);
-            const p1 = ev(t), p2 = ev(Math.min(1, t + 0.01));
-            return { ch, x: p1[0], y: p1[1], angle_deg: (Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * 180) / Math.PI };
-          });
+          const chars = Array.from(o.kind.content), a = o.path.nodes[0], b = o.path.nodes[1];
+          const ev = (t) => { const m = 1 - t; return [m*m*m*a.anchor[0]+3*m*m*t*a.handle_out[0]+3*m*t*t*b.handle_in[0]+t*t*t*b.anchor[0], m*m*m*a.anchor[1]+3*m*m*t*a.handle_out[1]+3*m*t*t*b.handle_in[1]+t*t*t*b.anchor[1]]; };
+          path_glyphs = chars.map((ch, idx) => { const t = chars.length === 1 ? 0.5 : idx / (chars.length - 1), p1 = ev(t), p2 = ev(Math.min(1, t + 0.01)); return { ch, x: p1[0], y: p1[1], angle_deg: (Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * 180) / Math.PI }; });
         }
         return { ...o, svg_d: o.path ? pathToSvgD(o.path) : '', bounds: getBounds(o), path_glyphs };
       });
       return {
         title: d.name, width: d.width, height: d.height, unit: d.unit, bleed: d.bleed, guidelines: d.guidelines,
         active_page: activePage, pages: pages.map((p, i) => ({ index: i, id: p.id, name: p.name })),
-        selection: d.selection, can_undo: d.undo.length > 0, can_redo: d.redo.length > 0,
-        objects, palette: PALETTE
+        selection: d.selection, can_undo: d.undo.length > 0, can_redo: d.redo.length > 0, objects, palette: PALETTE
       };
     }
 
@@ -156,16 +124,13 @@
           const obj = d.objects.find((o) => o.id === id);
           if (obj && obj.group_id) d.objects.filter((x) => x.group_id === obj.group_id).forEach((x) => { if (!ids.includes(x.id)) ids.push(x.id); });
         }
-        d.selection = ids;
-        return snapshot();
+        d.selection = ids; return snapshot();
       }
       if (method === 'add_object') {
         pushUndo();
-        const k = params.kind || 'rect', x = params.x || 100, y = params.y || 100, w = params.w || 130, h = params.h || 95;
-        const id = `${k}_${seq++}`;
+        const k = params.kind || 'rect', x = params.x || 100, y = params.y || 100, w = params.w || 130, h = params.h || 95, id = `${k}_${seq++}`;
         const isOpen = k === 'spiral' || k === 'graph_paper';
-        let path = rectPath(x, y, w, h);
-        let kindObj = { kind: k };
+        let path = rectPath(x, y, w, h), kindObj = { kind: k };
         if (k === 'ellipse') path = ellipsePath(x + w / 2, y + h / 2, w / 2, h / 2);
         else if (k === 'star') path = polyPath(x + w / 2, y + h / 2, Math.max(w, h) / 2, 5, 0.45);
         else if (k === 'polygon') path = polyPath(x + w / 2, y + h / 2, Math.max(w, h) / 2, 6, 1.0);
@@ -174,76 +139,63 @@
         else if (k === 'text') kindObj = { kind: 'text', x, y, content: params.content || 'VectorDraw', font_size: params.font_size || 36 };
         d.objects.push({
           id, name: `${k.toUpperCase()} ${seq - 1}`, kind: kindObj, path,
-          style: { fill: isOpen ? null : [99, 102, 241, 255], fountain_fill: null, stroke: [226, 232, 240, 255], stroke_width: 2, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
+          style: { fill: isOpen ? null : (k === 'text' ? [15, 23, 42, 255] : [0, 160, 233, 255]), fountain_fill: null, stroke: [15, 23, 42, 255], stroke_width: k === 'text' ? 0 : 1.5, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
           visible: true, locked: false, group_id: null, powerclip_parent: null
         });
-        d.selection = [id];
-        return snapshot();
+        d.selection = [id]; return snapshot();
       }
       if (method === 'move_selected') {
         pushUndo();
         for (const id of d.selection) {
           const o = d.objects.find((x) => x.id === id);
           if (!o || o.locked) continue;
-          if (o.kind.kind === 'text') { o.kind.x += params.dx; o.kind.y += params.dy; }
-          else translatePath(o.path, params.dx, params.dy);
+          if (o.kind.kind === 'text') { o.kind.x += params.dx; o.kind.y += params.dy; } else translatePath(o.path, params.dx, params.dy);
         }
         return snapshot();
       }
       if (method === 'duplicate_selected') {
-        pushUndo();
-        const added = [];
+        pushUndo(); const added = [];
         for (const id of d.selection) {
-          const o = d.objects.find((x) => x.id === id);
-          if (!o) continue;
-          const cp = clone(o); cp.id = `dup_${seq++}`; cp.name += ' Copy'; cp.group_id = null;
-          if (cp.kind.kind === 'text') { cp.kind.x += 22; cp.kind.y += 22; } else translatePath(cp.path, 22, 22);
+          const o = d.objects.find((x) => x.id === id); if (!o) continue;
+          const cp = clone(o); cp.id = `dup_${seq++}`; cp.name += ' 副本'; cp.group_id = null;
+          if (cp.kind.kind === 'text') { cp.kind.x += 20; cp.kind.y += 20; } else translatePath(cp.path, 20, 20);
           d.objects.push(cp); added.push(cp.id);
         }
-        if (added.length) d.selection = added;
-        return snapshot();
+        if (added.length) d.selection = added; return snapshot();
       }
       if (method === 'delete_selected') { pushUndo(); d.objects = d.objects.filter((o) => !d.selection.includes(o.id)); d.selection = []; return snapshot(); }
       if (method === 'set_color') {
-        pushUndo();
-        const rgba = hexToRgba(params.hex);
+        pushUndo(); const rgba = hexToRgba(params.hex);
         for (const id of d.selection) {
-          const o = d.objects.find((x) => x.id === id);
-          if (!o) continue;
-          if (params.target === 'stroke') o.style.stroke = rgba;
-          else { o.style.fill = rgba; o.style.fountain_fill = null; }
+          const o = d.objects.find((x) => x.id === id); if (!o) continue;
+          if (params.target === 'stroke') o.style.stroke = rgba; else { o.style.fill = rgba; o.style.fountain_fill = null; }
         }
         return snapshot();
       }
       if (method === 'set_fountain_fill') {
         pushUndo();
-        for (const id of d.selection) {
-          const o = d.objects.find((x) => x.id === id);
-          if (o) o.style.fountain_fill = { kind: params.kind || 'linear', angle_deg: 45, start_color: hexToRgba(params.start || '#6366f1'), end_color: hexToRgba(params.end || '#38bdf8') };
-        }
+        for (const id of d.selection) { const o = d.objects.find((x) => x.id === id); if (o) o.style.fountain_fill = { kind: params.kind || 'linear', angle_deg: 45, start_color: hexToRgba(params.start || '#00a0e9'), end_color: hexToRgba(params.end || '#6366f1') }; }
         return snapshot();
       }
       if (method === 'set_outline') {
         pushUndo();
         for (const id of d.selection) {
-          const o = d.objects.find((x) => x.id === id);
-          if (o) o.style.stroke_dash = params.dashed ? [10, 6] : [];
+          const o = d.objects.find((x) => x.id === id); if (!o) continue;
+          if (params.width != null) o.style.stroke_width = Math.max(0, Number(params.width));
+          if (params.dashed != null) o.style.stroke_dash = params.dashed ? [10, 6] : [];
+          if (params.opacity != null) o.style.opacity = Math.max(0.05, Math.min(1, Number(params.opacity)));
         }
         return snapshot();
       }
       if (method === 'toggle_drop_shadow') {
         pushUndo();
-        for (const id of d.selection) {
-          const o = d.objects.find((x) => x.id === id);
-          if (o) o.style.drop_shadow = o.style.drop_shadow ? null : { dx: 10, dy: 12, blur: 16, color: [0, 0, 0, 150] };
-        }
+        for (const id of d.selection) { const o = d.objects.find((x) => x.id === id); if (o) o.style.drop_shadow = o.style.drop_shadow ? null : { dx: 8, dy: 10, blur: 14, color: [0, 0, 0, 120] }; }
         return snapshot();
       }
       if (method === 'transform_selected') {
         pushUndo();
         for (const id of d.selection) {
-          const o = d.objects.find((x) => x.id === id);
-          if (!o || o.locked || !o.path) continue;
+          const o = d.objects.find((x) => x.id === id); if (!o || o.locked || !o.path) continue;
           const [x0, y0, x1, y1] = pathBounds(o.path), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
           const act = params.action, val = Number(params.value) || 15;
           const mapPt = (pt) => {
@@ -257,36 +209,29 @@
         }
         return snapshot();
       }
-      if (method === 'group_selected' && d.selection.length >= 2) {
-        const gid = `grp_${seq++}`;
-        d.selection.forEach((id) => { const o = d.objects.find((x) => x.id === id); if (o) o.group_id = gid; });
-        return snapshot();
-      }
-      if (method === 'ungroup_selected') {
-        d.selection.forEach((id) => { const o = d.objects.find((x) => x.id === id); if (o) o.group_id = null; });
-        return snapshot();
-      }
-      if (method === 'toggle_lock') {
-        d.selection.forEach((id) => { const o = d.objects.find((x) => x.id === id); if (o) o.locked = !o.locked; });
-        return snapshot();
-      }
+      if (method === 'group_selected' && d.selection.length >= 2) { const gid = `grp_${seq++}`; d.selection.forEach((id) => { const o = d.objects.find((x) => x.id === id); if (o) o.group_id = gid; }); return snapshot(); }
+      if (method === 'ungroup_selected') { d.selection.forEach((id) => { const o = d.objects.find((x) => x.id === id); if (o) o.group_id = null; }); return snapshot(); }
+      if (method === 'toggle_lock') { d.selection.forEach((id) => { const o = d.objects.find((x) => x.id === id); if (o) o.locked = !o.locked; }); return snapshot(); }
       if (method === 'reorder' && d.selection.length) {
         const idx = d.objects.findIndex((o) => o.id === d.selection[0]);
-        if (idx >= 0) {
-          const [item] = d.objects.splice(idx, 1);
-          if (params.dir === 'front') d.objects.push(item); else d.objects.unshift(item);
-        }
+        if (idx >= 0) { const [item] = d.objects.splice(idx, 1); if (params.dir === 'front') d.objects.push(item); else d.objects.unshift(item); }
         return snapshot();
       }
       if (method === 'align' && d.selection.length >= 2) {
         pushUndo();
-        const sel = d.objects.filter((o) => d.selection.includes(o.id));
-        const bs = sel.map(getBounds);
+        const sel = d.objects.filter((o) => d.selection.includes(o.id)), bs = sel.map(getBounds);
         const minX = Math.min(...bs.map((b) => b[0])), maxX = Math.max(...bs.map((b) => b[2])), midX = (minX + maxX) / 2;
+        const minY = Math.min(...bs.map((b) => b[1])), maxY = Math.max(...bs.map((b) => b[3])), midY = (minY + maxY) / 2;
         sel.forEach((o, i) => {
           const b = bs[i];
-          const dx = params.mode === 'center_x' ? midX - (b[0] + b[2]) / 2 : minX - b[0];
-          if (o.kind.kind === 'text') o.kind.x += dx; else translatePath(o.path, dx, 0);
+          let dx = 0, dy = 0;
+          if (params.mode === 'left') dx = minX - b[0];
+          else if (params.mode === 'center_x') dx = midX - (b[0] + b[2]) / 2;
+          else if (params.mode === 'right') dx = maxX - b[2];
+          else if (params.mode === 'top') dy = minY - b[1];
+          else if (params.mode === 'center_y') dy = midY - (b[1] + b[3]) / 2;
+          else if (params.mode === 'bottom') dy = maxY - b[3];
+          if (o.kind.kind === 'text') { o.kind.x += dx; o.kind.y += dy; } else translatePath(o.path, dx, dy);
         });
         return snapshot();
       }
@@ -308,34 +253,29 @@
           else p = rectPath(Math.min(ax0, bx0), Math.min(ay0, by0), Math.max(ax1, bx1) - Math.min(ax0, bx0), Math.max(ay1, by1) - Math.min(ay0, by0));
           d.objects = d.objects.filter((o) => o.id !== a.id && o.id !== b.id);
           const id = `shape_${seq++}`;
-          d.objects.push({ id, name: `Shaped (${params.mode})`, kind: { kind: 'path' }, path: p, style: clone(a.style), visible: true, locked: false, group_id: null, powerclip_parent: null });
+          d.objects.push({ id, name: `造型 (${params.mode})`, kind: { kind: 'path' }, path: p, style: clone(a.style), visible: true, locked: false, group_id: null, powerclip_parent: null });
           d.selection = [id];
         }
         return snapshot();
       }
       if (method === 'effect_contour' && d.selection.length) {
-        pushUndo();
-        const base = d.objects.find((o) => o.id === d.selection[0]);
+        pushUndo(); const base = d.objects.find((o) => o.id === d.selection[0]);
         if (base && base.path) {
           const [x0, y0, x1, y1] = pathBounds(base.path), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
           for (let s = 1; s <= (params.steps || 3); s++) {
             const np = clone(base.path);
-            for (const n of np.nodes) for (const pt of [n.anchor, n.handle_in, n.handle_out]) {
-              const vx = pt[0] - cx, vy = pt[1] - cy, l = Math.hypot(vx, vy) || 1;
-              pt[0] += (vx / l) * 12 * s; pt[1] += (vy / l) * 12 * s;
-            }
+            for (const n of np.nodes) for (const pt of [n.anchor, n.handle_in, n.handle_out]) { const vx = pt[0] - cx, vy = pt[1] - cy, l = Math.hypot(vx, vy) || 1; pt[0] += (vx / l) * 12 * s; pt[1] += (vy / l) * 12 * s; }
             const st = clone(base.style); st.fill = [56, 189, 248, Math.round(210 - s * 45)];
-            d.objects.push({ id: `ctr_${seq++}`, name: `${base.name} Contour ${s}`, kind: { kind: 'path' }, path: np, style: st, visible: true, locked: false, group_id: null, powerclip_parent: null });
+            d.objects.push({ id: `ctr_${seq++}`, name: `${base.name} 轮廓 ${s}`, kind: { kind: 'path' }, path: np, style: st, visible: true, locked: false, group_id: null, powerclip_parent: null });
           }
         }
         return snapshot();
       }
       if (method === 'effect_blend' && d.selection.length >= 2) {
-        pushUndo();
-        const a = d.objects.find((o) => o.id === d.selection[0]), b = d.objects.find((o) => o.id === d.selection[1]);
+        pushUndo(); const a = d.objects.find((o) => o.id === d.selection[0]), b = d.objects.find((o) => o.id === d.selection[1]);
         if (a && b && a.path && b.path) {
           const steps = params.steps || 5, cnt = Math.max(a.path.nodes.length, b.path.nodes.length);
-          const fa = a.style.fill || [99, 102, 241, 255], fb = b.style.fill || [245, 158, 11, 255];
+          const fa = a.style.fill || [0, 160, 233, 255], fb = b.style.fill || [245, 158, 11, 255];
           for (let s = 1; s <= steps; s++) {
             const t = s / (steps + 1), nodes = [];
             for (let i = 0; i < cnt; i++) {
@@ -343,67 +283,45 @@
               const l2 = (u, v) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t];
               nodes.push({ anchor: l2(na.anchor, nb.anchor), handle_in: l2(na.handle_in, nb.handle_in), handle_out: l2(na.handle_out, nb.handle_out) });
             }
-            const st = clone(a.style);
-            st.fill = [0, 1, 2, 3].map((k) => Math.round(fa[k] + (fb[k] - fa[k]) * t));
-            d.objects.push({ id: `bld_${seq++}`, name: `Blend ${s}`, kind: { kind: 'path' }, path: { closed: true, nodes }, style: st, visible: true, locked: false, group_id: null, powerclip_parent: null });
+            const st = clone(a.style); st.fill = [0, 1, 2, 3].map((k) => Math.round(fa[k] + (fb[k] - fa[k]) * t));
+            d.objects.push({ id: `bld_${seq++}`, name: `调和 ${s}`, kind: { kind: 'path' }, path: { closed: true, nodes }, style: st, visible: true, locked: false, group_id: null, powerclip_parent: null });
           }
         }
         return snapshot();
       }
       if (method === 'effect_extrude' && d.selection.length) {
-        pushUndo();
-        const base = d.objects.find((o) => o.id === d.selection[0]);
+        pushUndo(); const base = d.objects.find((o) => o.id === d.selection[0]);
         if (base && base.path) {
-          const dx = params.dx || 26, dy = params.dy || 22, f = base.style.fill || [99, 102, 241, 255];
-          const shade = [Math.round(f[0] * 0.6), Math.round(f[1] * 0.6), Math.round(f[2] * 0.6), f[3]];
-          const ns = base.path.nodes;
+          const dx = params.dx || 24, dy = params.dy || 20, f = base.style.fill || [0, 160, 233, 255];
+          const shade = [Math.round(f[0] * 0.6), Math.round(f[1] * 0.6), Math.round(f[2] * 0.6), f[3]], ns = base.path.nodes;
           for (let i = 0; i < ns.length; i++) {
             const a = ns[i].anchor, b = ns[(i + 1) % ns.length].anchor;
-            d.objects.push({
-              id: `ext_${seq++}`, name: `Extrude Side ${i}`, kind: { kind: 'path' },
-              path: { closed: true, nodes: [corner(a[0], a[1]), corner(b[0], b[1]), corner(b[0] + dx, b[1] + dy), corner(a[0] + dx, a[1] + dy)] },
-              style: { ...clone(base.style), fill: shade }, visible: true, locked: false, group_id: null, powerclip_parent: null
-            });
+            d.objects.push({ id: `ext_${seq++}`, name: `立体面 ${i}`, kind: { kind: 'path' }, path: { closed: true, nodes: [corner(a[0], a[1]), corner(b[0], b[1]), corner(b[0] + dx, b[1] + dy), corner(a[0] + dx, a[1] + dy)] }, style: { ...clone(base.style), fill: shade }, visible: true, locked: false, group_id: null, powerclip_parent: null });
           }
         }
         return snapshot();
       }
       if (method === 'effect_envelope_perspective' && d.selection.length) {
-        pushUndo();
-        const o = d.objects.find((x) => x.id === d.selection[0]);
+        pushUndo(); const o = d.objects.find((x) => x.id === d.selection[0]);
         if (o && o.path) {
           const [x0, y0, x1, y1] = pathBounds(o.path), inset = (x1 - x0) * 0.14;
-          const mapP = (pt) => {
-            const u = (pt[0] - x0) / Math.max(1, x1 - x0), v = (pt[1] - y0) / Math.max(1, y1 - y0);
-            const tx = x0 + inset + (x1 - x0 - inset * 2) * u, bx = x0 + (x1 - x0) * u;
-            pt[0] = tx + (bx - tx) * v;
-          };
+          const mapP = (pt) => { const u = (pt[0] - x0) / Math.max(1, x1 - x0), v = (pt[1] - y0) / Math.max(1, y1 - y0); const tx = x0 + inset + (x1 - x0 - inset * 2) * u, bx = x0 + (x1 - x0) * u; pt[0] = tx + (bx - tx) * v; };
           for (const n of o.path.nodes) { mapP(n.anchor); mapP(n.handle_in); mapP(n.handle_out); }
         }
         return snapshot();
       }
-      if (method === 'powerclip_place' && d.selection.length >= 2) {
-        const content = d.objects.find((o) => o.id === d.selection[0]);
-        if (content) content.powerclip_parent = d.selection[1];
-        return snapshot();
-      }
+      if (method === 'powerclip_place' && d.selection.length >= 2) { const c = d.objects.find((o) => o.id === d.selection[0]); if (c) c.powerclip_parent = d.selection[1]; return snapshot(); }
       if (method === 'fit_text_to_path' && d.selection.length) {
-        pushUndo();
-        const base = d.objects.find((o) => o.id === d.selection[0]);
+        pushUndo(); const base = d.objects.find((o) => o.id === d.selection[0]);
         if (base && base.path) {
           const id = `pt_${seq++}`;
-          d.objects.push({
-            id, name: 'Path Text', kind: { kind: 'path_text', content: params.content || 'VectorDraw Path Text', font_size: params.font_size || 24 },
-            path: clone(base.path), style: { fill: [255, 255, 255, 255], fountain_fill: null, stroke: null, stroke_width: 0, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
-            visible: true, locked: false, group_id: null, powerclip_parent: null
-          });
+          d.objects.push({ id, name: '路径文字', kind: { kind: 'path_text', content: params.content || 'VectorDraw Studio', font_size: 22 }, path: clone(base.path), style: { fill: [15, 23, 42, 255], fountain_fill: null, stroke: null, stroke_width: 0, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null }, visible: true, locked: false, group_id: null, powerclip_parent: null });
           d.selection = [id];
         }
         return snapshot();
       }
       if (method === 'knife_split' && d.selection.length) {
-        pushUndo();
-        const base = d.objects.find((o) => o.id === d.selection[0]);
+        pushUndo(); const base = d.objects.find((o) => o.id === d.selection[0]);
         if (base) {
           const [x0, y0, x1, y1] = getBounds(base), mx = (x0 + x1) / 2;
           d.objects = d.objects.filter((o) => o.id !== base.id);
@@ -414,8 +332,7 @@
         return snapshot();
       }
       if (method === 'node_edit') {
-        pushUndo();
-        const o = d.objects.find((x) => x.id === params.object_id);
+        pushUndo(); const o = d.objects.find((x) => x.id === params.object_id);
         if (o && o.path && o.path.nodes[params.node_idx]) {
           const n = o.path.nodes[params.node_idx];
           if (params.op === 'move_anchor') { const dx = params.x - n.anchor[0], dy = params.y - n.anchor[1]; n.anchor = [params.x, params.y]; n.handle_in[0] += dx; n.handle_in[1] += dy; n.handle_out[0] += dx; n.handle_out[1] += dy; }
@@ -426,31 +343,25 @@
       }
       if (method === 'convert_to_curves') return snapshot();
       if (method === 'set_page_setup') {
-        const map = { a4: [794, 1123, 'mm'], a4_landscape: [1123, 794, 'mm'], business_card: [340, 204, 'mm'], '1080p': [1920, 1080, 'px'], default: [960, 540, 'px'] };
-        if (params.preset && map[params.preset]) { [d.width, d.height, d.unit] = map[params.preset]; }
+        const map = { a4: [595, 842, 'mm'], a4_landscape: [842, 595, 'mm'], business_card: [340, 204, 'mm'], '1080p': [960, 540, 'px'], default: [794, 560, 'mm'] };
+        if (params.preset && map[params.preset]) [d.width, d.height, d.unit] = map[params.preset];
         if (params.flip_orientation) { const t = d.width; d.width = d.height; d.height = t; }
         return snapshot();
       }
-      if (method === 'add_guideline') { d.guidelines.push({ vertical: !!params.vertical, coord: params.coord || d.width / 2 }); return snapshot(); }
-      if (method === 'add_page') { pages.push(makePage(`Page ${pages.length + 1}`, [])); activePage = pages.length - 1; return snapshot(); }
+      if (method === 'add_guideline') { d.guidelines.push({ vertical: !!params.vertical, coord: params.coord || (params.vertical ? d.width / 2 : d.height / 2) }); return snapshot(); }
+      if (method === 'add_page') { pages.push(makePage(`页面 ${pages.length + 1}`, [])); activePage = pages.length - 1; return snapshot(); }
       if (method === 'switch_page') { if (params.index >= 0 && params.index < pages.length) activePage = params.index; return snapshot(); }
       if (method === 'save_vdraw') return { vdraw: clone(pages) };
       if (method === 'load_vdraw' && Array.isArray(params.pages) && params.pages.length) { pages = params.pages; activePage = 0; return snapshot(); }
       if (method === 'export_svg') {
         const body = d.objects.filter((o) => o.visible).map((o) => o.kind.kind === 'text'
-          ? `  <text x="${o.kind.x}" y="${o.kind.y}" font-size="${o.kind.font_size}" fill="rgb(${(o.style.fill || [255,255,255]).slice(0,3).join(',')})">${o.kind.content}</text>`
+          ? `  <text x="${o.kind.x}" y="${o.kind.y}" font-size="${o.kind.font_size}" fill="rgb(${(o.style.fill || [0,0,0]).slice(0,3).join(',')})">${o.kind.content}</text>`
           : `  <path d="${pathToSvgD(o.path)}" fill="${o.style.fill ? `rgb(${o.style.fill.slice(0,3).join(',')})` : 'none'}" stroke="${o.style.stroke ? `rgb(${o.style.stroke.slice(0,3).join(',')})` : 'none'}" stroke-width="${o.style.stroke_width}" />`
         ).join('\n');
         return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${d.width}" height="${d.height}" viewBox="0 0 ${d.width} ${d.height}">\n${body}\n</svg>\n` };
       }
-      if (method === 'export_eps') {
-        return { eps: `%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 ${Math.ceil(d.width * 0.75)} ${Math.ceil(d.height * 0.75)}\n%%Creator: VectorDraw Studio Online\n%%EOF\n` };
-      }
-      if (method === 'export_pdf_base64') {
-        const wpt = (d.width * 0.75).toFixed(2), hpt = (d.height * 0.75).toFixed(2);
-        const raw = `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wpt} ${hpt}] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`;
-        return { raw_ascii: raw };
-      }
+      if (method === 'export_eps') return { eps: `%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 ${Math.ceil(d.width * 0.75)} ${Math.ceil(d.height * 0.75)}\n%%Creator: VectorDraw Studio\n%%EOF\n` };
+      if (method === 'export_pdf_base64') return { raw_ascii: `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${(d.width*0.75).toFixed(2)} ${(d.height*0.75).toFixed(2)}] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n` };
       if (method === 'export_vectorfilm') {
         const symbols = [], layers = [];
         for (const o of d.objects.filter((x) => x.visible && x.path)) {
@@ -458,55 +369,76 @@
           symbols.push({ id: sid, duration: 5.0, parts: [{ id: `p_${o.id}`, offset: [0, 0], shape: { d: pathToSvgD(o.path) } }], layers: [] });
           layers.push({ id: o.id, symbol_instance: { symbol: sid } });
         }
-        return { schema: 'vectorfilm.scene/v1', project: d.name, duration: 5.0, canvas: { width: Math.round(d.width), height: Math.round(d.height), background: [15, 23, 42, 255] }, symbols, shots: [{ id: 'artboard_1', start: 0, duration: 5.0, layers }] };
+        return { schema: 'vectorfilm.scene/v1', project: d.name, duration: 5.0, canvas: { width: Math.round(d.width), height: Math.round(d.height), background: [255, 255, 255, 255] }, symbols, shots: [{ id: 'artboard_1', start: 0, duration: 5.0, layers }] };
       }
       return snapshot();
     };
   }
 
+  let useBackend = false;
   const localDispatch = createBrowserSession();
   async function rpc(method, params = {}) {
+    if (useBackend) {
+      const res = await fetch('/api/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method, params }) });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'RPC failed');
+      return data.result;
+    }
     return localDispatch(method, params);
   }
 
-  // ===== UI Controller =====
+  // ===== CorelDRAW UI Controller =====
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
-  const layerList = document.getElementById('layerList');
-  const objCount = document.getElementById('objCount');
+  const propBar = document.getElementById('propBar');
+  const dockerBody = document.getElementById('dockerBody');
   const pageBar = document.getElementById('pageBar');
   const paletteEl = document.getElementById('palette');
-  const stTool = document.getElementById('stTool');
+  const stHint = document.getElementById('stHint');
   const stCoord = document.getElementById('stCoord');
+  const stFill = document.getElementById('stFill');
+  const stStroke = document.getElementById('stStroke');
+  const stSw = document.getElementById('stSw');
+  const zoomSelect = document.getElementById('zoomSelect');
 
-  const RULER = 22;
-  let state = null, tool = 'select', zoom = 0.88, panX = 50, panY = 36, drag = null, dashOn = false;
+  const RULER = 20;
+  let state = null, tool = 'select', dockerTab = 'objects', zoom = 0.9, panX = 56, panY = 30, drag = null;
 
-  function rgbaCss(c) { return c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(3)})` : 'none'; }
+  function rgbaCss(c) { return c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(3)})` : 'transparent'; }
   function screenToWorld(sx, sy) { return [(sx - RULER - panX) / zoom, (sy - RULER - panY) / zoom]; }
+  function downloadBlob(name, content, mime) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type: mime })); a.download = name; a.click();
+  }
+
+  // Classic dropdown menus
+  document.querySelectorAll('.menu-trigger').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const wrap = btn.parentElement;
+      const wasOpen = wrap.classList.contains('open');
+      document.querySelectorAll('.menu-wrap.open').forEach((w) => w.classList.remove('open'));
+      if (!wasOpen) wrap.classList.add('open');
+    });
+  });
+  window.addEventListener('click', () => document.querySelectorAll('.menu-wrap.open').forEach((w) => w.classList.remove('open')));
 
   function renderRulers(w, h) {
-    ctx.fillStyle = '#151a24'; ctx.fillRect(0, 0, w, RULER); ctx.fillRect(0, 0, RULER, h);
-    ctx.strokeStyle = 'rgba(148,163,184,0.28)'; ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace';
-    const step = zoom < 0.5 ? 200 : zoom > 2 ? 25 : 50;
+    ctx.fillStyle = '#d4d7dc'; ctx.fillRect(0, 0, w, RULER); ctx.fillRect(0, 0, RULER, h);
+    ctx.strokeStyle = '#6b7280'; ctx.fillStyle = '#374151'; ctx.font = '9px Segoe UI, monospace';
+    const step = zoom < 0.5 ? 200 : zoom > 1.8 ? 25 : 50;
     for (let wx = Math.floor(-panX / zoom / step) * step; wx < (w - panX) / zoom; wx += step) {
       const sx = RULER + panX + wx * zoom;
       if (sx < RULER) continue;
-      ctx.beginPath(); ctx.moveTo(sx, 12); ctx.lineTo(sx, RULER); ctx.stroke();
-      ctx.fillText(String(wx), sx + 2, 10);
+      ctx.beginPath(); ctx.moveTo(sx, 11); ctx.lineTo(sx, RULER); ctx.stroke();
+      ctx.fillText(String(wx), sx + 2, 9);
     }
-    ctx.fillStyle = '#1f2636'; ctx.fillRect(0, 0, RULER, RULER);
-  }
-
-  function buildFillStyle(o) {
-    const ff = o.style.fountain_fill;
-    if (ff) {
-      const [x0, y0, x1, y1] = o.bounds;
-      const g = ctx.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, rgbaCss(ff.start_color)); g.addColorStop(1, rgbaCss(ff.end_color));
-      return g;
+    for (let wy = Math.floor(-panY / zoom / step) * step; wy < (h - panY) / zoom; wy += step) {
+      const sy = RULER + panY + wy * zoom;
+      if (sy < RULER) continue;
+      ctx.beginPath(); ctx.moveTo(11, sy); ctx.lineTo(RULER, sy); ctx.stroke();
     }
-    return o.style.fill ? rgbaCss(o.style.fill) : null;
+    ctx.fillStyle = '#c4c8ce'; ctx.fillRect(0, 0, RULER, RULER);
+    ctx.strokeStyle = '#9ca3af'; ctx.strokeRect(0.5, 0.5, RULER - 1, RULER - 1);
   }
 
   function render() {
@@ -516,29 +448,30 @@
       canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(rect.height * dpr);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#0a0d14'; ctx.fillRect(0, 0, rect.width, rect.height);
+    ctx.fillStyle = '#2b2d30'; ctx.fillRect(0, 0, rect.width, rect.height);
     if (!state) return;
 
     ctx.save();
     ctx.beginPath(); ctx.rect(RULER, RULER, rect.width - RULER, rect.height - RULER); ctx.clip();
     ctx.translate(RULER + panX, RULER + panY); ctx.scale(zoom, zoom);
 
-    if (state.bleed > 0) {
-      ctx.strokeStyle = 'rgba(244,63,94,0.45)'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([5 / zoom, 4 / zoom]);
-      ctx.strokeRect(-state.bleed, -state.bleed, state.width + state.bleed * 2, state.height + state.bleed * 2);
-      ctx.setLineDash([]);
-    }
-    ctx.fillStyle = '#121723'; ctx.fillRect(0, 0, state.width, state.height);
-    ctx.strokeStyle = 'rgba(148,163,184,0.28)'; ctx.lineWidth = 1 / zoom; ctx.strokeRect(0, 0, state.width, state.height);
+    // Classic CorelDRAW Crisp White Page with Soft Drop Shadow
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetX = 3; ctx.shadowOffsetY = 4;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, state.width, state.height);
+    ctx.restore();
+    ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 1 / zoom; ctx.strokeRect(0, 0, state.width, state.height);
 
+    // Guidelines (Classic Blue Dashed)
     for (const g of state.guidelines || []) {
-      ctx.strokeStyle = 'rgba(56,189,248,0.65)'; ctx.setLineDash([4 / zoom, 4 / zoom]);
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([4 / zoom, 4 / zoom]);
       ctx.beginPath();
-      if (g.vertical) { ctx.moveTo(g.coord, -500); ctx.lineTo(g.coord, state.height + 500); }
-      else { ctx.moveTo(-500, g.coord); ctx.lineTo(state.width + 500, g.coord); }
+      if (g.vertical) { ctx.moveTo(g.coord, -400); ctx.lineTo(g.coord, state.height + 400); }
+      else { ctx.moveTo(-400, g.coord); ctx.lineTo(state.width + 400, g.coord); }
       ctx.stroke(); ctx.setLineDash([]);
     }
 
+    // Render objects
     for (const o of state.objects) {
       if (!o.visible) continue;
       ctx.save();
@@ -552,18 +485,26 @@
         ctx.shadowBlur = o.style.drop_shadow.blur; ctx.shadowColor = rgbaCss(o.style.drop_shadow.color);
       }
       if (o.kind.kind === 'text') {
-        ctx.fillStyle = rgbaCss(o.style.fill || [255, 255, 255, 255]);
-        ctx.font = `700 ${o.kind.font_size}px system-ui, sans-serif`;
+        ctx.fillStyle = rgbaCss(o.style.fill || [15, 23, 42, 255]);
+        ctx.font = `700 ${o.kind.font_size}px Segoe UI, Microsoft YaHei, sans-serif`;
         ctx.fillText(o.kind.content, o.kind.x, o.kind.y + o.kind.font_size * 0.85);
       } else if (o.kind.kind === 'path_text' && Array.isArray(o.path_glyphs)) {
-        ctx.fillStyle = rgbaCss(o.style.fill || [255, 255, 255, 255]);
-        ctx.font = `700 ${o.kind.font_size}px system-ui, sans-serif`;
+        ctx.fillStyle = rgbaCss(o.style.fill || [15, 23, 42, 255]);
+        ctx.font = `700 ${o.kind.font_size}px Segoe UI, Microsoft YaHei, sans-serif`;
         for (const g of o.path_glyphs) {
           ctx.save(); ctx.translate(g.x, g.y); ctx.rotate((g.angle_deg * Math.PI) / 180); ctx.fillText(g.ch, 0, 0); ctx.restore();
         }
       } else if (o.svg_d) {
-        const p2d = new Path2D(o.svg_d), fs = buildFillStyle(o);
-        if (fs) { ctx.fillStyle = fs; ctx.fill(p2d); }
+        const p2d = new Path2D(o.svg_d);
+        if (o.style.fountain_fill) {
+          const [x0, y0, x1, y1] = o.bounds;
+          const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+          grad.addColorStop(0, rgbaCss(o.style.fountain_fill.start_color));
+          grad.addColorStop(1, rgbaCss(o.style.fountain_fill.end_color));
+          ctx.fillStyle = grad; ctx.fill(p2d);
+        } else if (o.style.fill) {
+          ctx.fillStyle = rgbaCss(o.style.fill); ctx.fill(p2d);
+        }
         if (o.style.stroke && o.style.stroke_width > 0) {
           ctx.strokeStyle = rgbaCss(o.style.stroke); ctx.lineWidth = o.style.stroke_width;
           if (o.style.stroke_dash && o.style.stroke_dash.length) ctx.setLineDash(o.style.stroke_dash);
@@ -573,65 +514,235 @@
       ctx.restore();
     }
 
+    // Classic CorelDRAW 8 Black Selection Handles + Center X (or Bezier Node Handles)
     for (const id of state.selection) {
       const o = state.objects.find((x) => x.id === id);
       if (!o) continue;
-      const [x0, y0, x1, y1] = o.bounds;
-      ctx.strokeStyle = o.locked ? '#f59e0b' : '#38bdf8'; ctx.lineWidth = 1.3 / zoom; ctx.setLineDash([4 / zoom, 3 / zoom]);
-      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
+      const [x0, y0, x1, y1] = o.bounds, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
       if (tool === 'node' && o.path && Array.isArray(o.path.nodes)) {
-        const r = 4.5 / zoom;
+        const r = 4 / zoom;
+        ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([3 / zoom, 3 / zoom]);
+        ctx.stroke(new Path2D(o.svg_d)); ctx.setLineDash([]);
         for (const n of o.path.nodes) {
-          ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1 / zoom;
-          ctx.beginPath(); ctx.moveTo(n.handle_in[0], n.handle_in[1]); ctx.lineTo(n.anchor[0], n.anchor[1]); ctx.lineTo(n.handle_out[0], n.handle_out[1]); ctx.stroke();
-          ctx.fillStyle = '#10b981';
-          ctx.beginPath(); ctx.arc(n.handle_in[0], n.handle_in[1], r * 0.75, 0, Math.PI * 2); ctx.fill();
-          ctx.beginPath(); ctx.arc(n.handle_out[0], n.handle_out[1], r * 0.75, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#3b82f6';
-          ctx.fillRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2); ctx.strokeRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2);
+          ctx.strokeStyle = '#64748b'; ctx.beginPath(); ctx.moveTo(n.handle_in[0], n.handle_in[1]); ctx.lineTo(n.anchor[0], n.anchor[1]); ctx.lineTo(n.handle_out[0], n.handle_out[1]); ctx.stroke();
+          ctx.fillStyle = '#2563eb'; ctx.beginPath(); ctx.arc(n.handle_in[0], n.handle_in[1], r * 0.7, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(n.handle_out[0], n.handle_out[1], r * 0.7, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#111'; ctx.fillRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2); ctx.strokeRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2);
         }
+      } else {
+        ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([3 / zoom, 3 / zoom]);
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
+        const hs = 5 / zoom;
+        ctx.fillStyle = '#111827';
+        for (const [hx, hy] of [[x0, y0], [mx, y0], [x1, y0], [x1, my], [x1, y1], [mx, y1], [x0, y1], [x0, my]]) {
+          ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
+        }
+        // Center X marker
+        ctx.strokeStyle = '#111827'; ctx.beginPath();
+        ctx.moveTo(mx - 4 / zoom, my - 4 / zoom); ctx.lineTo(mx + 4 / zoom, my + 4 / zoom);
+        ctx.moveTo(mx + 4 / zoom, my - 4 / zoom); ctx.lineTo(mx - 4 / zoom, my + 4 / zoom); ctx.stroke();
       }
     }
+
     ctx.restore();
     renderRulers(rect.width, rect.height);
   }
 
+  // Context-Sensitive Property Bar (THE signature CorelDRAW UX!)
+  function renderPropertyBar() {
+    if (!state) return;
+    const selCount = state.selection.length;
+    if (selCount === 0) {
+      propBar.innerHTML = `
+        <span class="prop-group"><span class="plbl">页面大小</span>
+          <select id="pPreset" class="cdr-select">
+            <option value="default">自定义 (${Math.round(state.width)}×${Math.round(state.height)})</option>
+            <option value="a4">A4 纵向</option>
+            <option value="a4_landscape">A4 横向</option>
+            <option value="business_card">名片 90×54mm</option>
+            <option value="1080p">1080p 屏幕</option>
+          </select>
+        </span>
+        <div class="vsep"></div>
+        <button class="ibtn" id="pFlip">横向 / 纵向</button>
+        <div class="vsep"></div>
+        <span class="plbl">单位: ${state.unit}</span>
+      `;
+      propBar.querySelector('#pPreset').onchange = async (e) => applyState(await rpc('set_page_setup', { preset: e.target.value }));
+      propBar.querySelector('#pFlip').onclick = async () => applyState(await rpc('set_page_setup', { flip_orientation: true }));
+    } else if (selCount === 1) {
+      const o = state.objects.find((x) => x.id === state.selection[0]);
+      if (!o) return;
+      const [x0, y0, x1, y1] = o.bounds;
+      propBar.innerHTML = `
+        <span class="prop-group"><span class="plbl">X</span><input class="cdr-num" value="${x0.toFixed(1)}" readonly /><span class="plbl">Y</span><input class="cdr-num" value="${y0.toFixed(1)}" readonly /></span>
+        <span class="prop-group"><span class="plbl">W</span><input class="cdr-num" value="${(x1 - x0).toFixed(1)}" readonly /><span class="plbl">H</span><input class="cdr-num" value="${(y1 - y0).toFixed(1)}" readonly /></span>
+        <div class="vsep"></div>
+        <button class="ibtn" id="pRot15">旋转 +15°</button>
+        <button class="ibtn" id="pMirH">水平镜像</button>
+        <button class="ibtn" id="pMirV">垂直镜像</button>
+        <div class="vsep"></div>
+        <span class="prop-group"><span class="plbl">轮廓</span>
+          <select id="pSw" class="cdr-select">
+            <option value="0" ${o.style.stroke_width === 0 ? 'selected' : ''}>无</option>
+            <option value="1" ${o.style.stroke_width === 1 ? 'selected' : ''}>1 pt</option>
+            <option value="1.5" ${o.style.stroke_width === 1.5 ? 'selected' : ''}>1.5 pt</option>
+            <option value="3" ${o.style.stroke_width === 3 ? 'selected' : ''}>3 pt</option>
+            <option value="6" ${o.style.stroke_width === 6 ? 'selected' : ''}>6 pt</option>
+          </select>
+        </span>
+        <button class="ibtn" id="pCurve">转曲 (Ctrl+Q)</button>
+      `;
+      propBar.querySelector('#pRot15').onclick = async () => applyState(await rpc('transform_selected', { action: 'rotate', value: 15 }));
+      propBar.querySelector('#pMirH').onclick = async () => applyState(await rpc('transform_selected', { action: 'mirror_h' }));
+      propBar.querySelector('#pMirV').onclick = async () => applyState(await rpc('transform_selected', { action: 'mirror_v' }));
+      propBar.querySelector('#pSw').onchange = async (e) => applyState(await rpc('set_outline', { width: Number(e.target.value) }));
+      propBar.querySelector('#pCurve').onclick = async () => { setTool('node'); applyState(await rpc('convert_to_curves')); };
+    } else {
+      // Multi-selection: Classic CorelDRAW 7 Shaping Booleans + Group + Align!
+      propBar.innerHTML = `
+        <span class="plbl">已选 ${selCount} 项</span>
+        <div class="vsep"></div>
+        <button class="ibtn" id="pGrp">组合</button>
+        <button class="ibtn" id="pUngrp">取消组合</button>
+        <div class="vsep"></div>
+        <button class="ibtn" data-sh="weld">焊接</button>
+        <button class="ibtn" data-sh="trim">修剪</button>
+        <button class="ibtn" data-sh="intersect">相交</button>
+        <button class="ibtn" data-sh="simplify">简化</button>
+        <button class="ibtn" data-sh="front_minus_back">前减后</button>
+        <button class="ibtn" data-sh="back_minus_front">后减前</button>
+        <button class="ibtn" data-sh="boundary">边界</button>
+        <div class="vsep"></div>
+        <button class="ibtn" data-al="left">左对齐</button>
+        <button class="ibtn" data-al="center_x">水平居中</button>
+        <button class="ibtn" data-al="top">顶对齐</button>
+        <button class="ibtn" id="pDist">水平分布</button>
+      `;
+      propBar.querySelector('#pGrp').onclick = async () => applyState(await rpc('group_selected'));
+      propBar.querySelector('#pUngrp').onclick = async () => applyState(await rpc('ungroup_selected'));
+      propBar.querySelector('#pDist').onclick = async () => applyState(await rpc('distribute', { axis: 'h' }));
+      propBar.querySelectorAll('[data-sh]').forEach((b) => b.onclick = async () => applyState(await rpc('shaping', { mode: b.dataset.sh })));
+      propBar.querySelectorAll('[data-al]').forEach((b) => b.onclick = async () => applyState(await rpc('align', { mode: b.dataset.al })));
+    }
+  }
+
+  function renderDocker() {
+    if (!state) return;
+    if (dockerTab === 'objects') {
+      dockerBody.innerHTML = '';
+      for (let i = state.objects.length - 1; i >= 0; i--) {
+        const o = state.objects[i], row = document.createElement('div');
+        row.className = 'layer-row' + (state.selection.includes(o.id) ? ' sel' : '');
+        row.innerHTML = `<span>${o.name}${o.locked ? ' [锁]' : ''}${o.group_id ? ' [组]' : ''}</span><span style="color:#9ca3af;font-size:10.5px">${o.kind.kind || 'curve'}</span>`;
+        row.onclick = async (e) => applyState(await rpc('select', { ids: e.shiftKey ? Array.from(new Set([...state.selection, o.id])) : [o.id] }));
+        dockerBody.appendChild(row);
+      }
+    } else if (dockerTab === 'props') {
+      const o = state.selection.length ? state.objects.find((x) => x.id === state.selection[0]) : null;
+      dockerBody.innerHTML = `
+        <div class="d-sec">
+          <div class="d-title">填充 (Fill)</div>
+          <div class="d-grid">
+            <button class="dbtn" id="dGrad">线性渐变</button>
+            <button class="dbtn" id="dNoFill">无填充</button>
+          </div>
+        </div>
+        <div class="d-sec">
+          <div class="d-title">轮廓笔 (Outline)</div>
+          <div class="d-grid">
+            <button class="dbtn" id="dSolid">实线</button>
+            <button class="dbtn" id="dDash">虚线</button>
+          </div>
+          <div class="d-row"><span class="plbl">不透明度</span><input id="dOp" type="range" min="10" max="100" value="${Math.round((o ? o.style.opacity : 1) * 100)}" style="width:110px" /></div>
+        </div>
+        <div class="d-sec">
+          <div class="d-title">排列与锁定</div>
+          <div class="d-grid">
+            <button class="dbtn" id="dFront">置顶</button>
+            <button class="dbtn" id="dBack">置底</button>
+            <button class="dbtn" id="dLock">锁定 / 解锁</button>
+            <button class="dbtn" id="dSkew">倾斜 12°</button>
+          </div>
+        </div>
+      `;
+      dockerBody.querySelector('#dGrad').onclick = async () => applyState(await rpc('set_fountain_fill', { kind: 'linear', start: '#00a0e9', end: '#6366f1' }));
+      dockerBody.querySelector('#dNoFill').onclick = async () => applyState(await rpc('set_color', { target: 'fill', hex: 'none' }));
+      dockerBody.querySelector('#dSolid').onclick = async () => applyState(await rpc('set_outline', { dashed: false }));
+      dockerBody.querySelector('#dDash').onclick = async () => applyState(await rpc('set_outline', { dashed: true }));
+      dockerBody.querySelector('#dOp').onchange = async (e) => applyState(await rpc('set_outline', { opacity: Number(e.target.value) / 100 }));
+      dockerBody.querySelector('#dFront').onclick = async () => applyState(await rpc('reorder', { dir: 'front' }));
+      dockerBody.querySelector('#dBack').onclick = async () => applyState(await rpc('reorder', { dir: 'back' }));
+      dockerBody.querySelector('#dLock').onclick = async () => applyState(await rpc('toggle_lock'));
+      dockerBody.querySelector('#dSkew').onclick = async () => applyState(await rpc('transform_selected', { action: 'skew_x', value: 12 }));
+    } else {
+      dockerBody.innerHTML = `
+        <div class="d-sec">
+          <div class="d-title">交互式特效</div>
+          <div class="d-grid">
+            <button class="dbtn" id="eContour">轮廓图</button>
+            <button class="dbtn" id="eBlend">调和 (选2项)</button>
+            <button class="dbtn" id="eExtrude">2.5D 立体化</button>
+            <button class="dbtn" id="eEnvelope">封套透视</button>
+            <button class="dbtn" id="eShadow">阴影开关</button>
+            <button class="dbtn" id="eClip">PowerClip</button>
+          </div>
+        </div>
+        <div class="d-sec">
+          <div class="d-title">曲线与路径文字</div>
+          <div class="d-grid">
+            <button class="dbtn" id="ePathTxt">路径文字</button>
+            <button class="dbtn" id="eKnife">刻刀切分</button>
+          </div>
+        </div>
+      `;
+      dockerBody.querySelector('#eContour').onclick = async () => applyState(await rpc('effect_contour', { steps: 3, offset: 12 }));
+      dockerBody.querySelector('#eBlend').onclick = async () => applyState(await rpc('effect_blend', { steps: 5 }));
+      dockerBody.querySelector('#eExtrude').onclick = async () => applyState(await rpc('effect_extrude', { dx: 22, dy: 18 }));
+      dockerBody.querySelector('#eEnvelope').onclick = async () => applyState(await rpc('effect_envelope_perspective'));
+      dockerBody.querySelector('#eShadow').onclick = async () => applyState(await rpc('toggle_drop_shadow'));
+      dockerBody.querySelector('#eClip').onclick = async () => applyState(await rpc('powerclip_place'));
+      dockerBody.querySelector('#eKnife').onclick = async () => applyState(await rpc('knife_split', { vertical: true }));
+      dockerBody.querySelector('#ePathTxt').onclick = async () => { const t = window.prompt('输入路径文字:', 'VectorDraw Studio'); if (t) applyState(await rpc('fit_text_to_path', { content: t, font_size: 22 })); };
+    }
+  }
+
   function applyState(next) {
     state = next;
-    objCount.textContent = String(state.objects.length);
-    layerList.innerHTML = '';
-    for (let i = state.objects.length - 1; i >= 0; i--) {
-      const o = state.objects[i], div = document.createElement('div');
-      div.className = 'layer-item' + (state.selection.includes(o.id) ? ' sel' : '');
-      div.innerHTML = `<span>${o.name} ${o.locked ? '🔒' : ''}${o.group_id ? '📦' : ''}${o.powerclip_parent ? '✂️' : ''}</span><span style="color:#64748b">${o.kind.kind || 'path'}</span>`;
-      div.onclick = async (e) => applyState(await rpc('select', { ids: e.shiftKey ? Array.from(new Set([...state.selection, o.id])) : [o.id] }));
-      layerList.appendChild(div);
-    }
+    renderPropertyBar();
+    renderDocker();
+
+    // Update status bar swatches
+    const selObj = state.selection.length ? state.objects.find((x) => x.id === state.selection[0]) : null;
+    stFill.style.background = selObj && selObj.style.fill ? rgbaCss(selObj.style.fill) : 'transparent';
+    stStroke.style.background = selObj && selObj.style.stroke ? rgbaCss(selObj.style.stroke) : 'transparent';
+    stSw.textContent = selObj ? `${selObj.style.stroke_width}pt` : '无';
+
+    // Page tabs
     pageBar.innerHTML = '';
     for (const p of state.pages) {
       const b = document.createElement('button');
-      b.className = 'page-tab' + (p.index === state.active_page ? ' active' : '');
+      b.className = 'pg-tab' + (p.index === state.active_page ? ' active' : '');
       b.textContent = p.name;
       b.onclick = async () => applyState(await rpc('switch_page', { index: p.index }));
       pageBar.appendChild(b);
     }
-    const addBtn = document.createElement('button');
-    addBtn.className = 'page-tab'; addBtn.textContent = '+ 新增页';
-    addBtn.onclick = async () => applyState(await rpc('add_page'));
-    pageBar.appendChild(addBtn);
+    const addB = document.createElement('button');
+    addB.className = 'pg-add'; addB.textContent = '+'; addB.title = '插入新页面';
+    addB.onclick = async () => applyState(await rpc('add_page'));
+    pageBar.appendChild(addB);
 
+    // Build vertical CMYK palette once
     if (!paletteEl.childElementCount) {
-      const noCol = document.createElement('div');
-      noCol.className = 'swatch';
-      noCol.style.cssText = 'background:#1e293b;color:#f43f5e;font-size:11px;display:grid;place-items:center;font-weight:900;';
-      noCol.textContent = '✕'; noCol.title = '无颜色（左键无填充 / 右键无描边）';
-      noCol.onclick = async () => applyState(await rpc('set_color', { target: 'fill', hex: 'none' }));
-      noCol.oncontextmenu = async (e) => { e.preventDefault(); applyState(await rpc('set_color', { target: 'stroke', hex: 'none' })); };
-      paletteEl.appendChild(noCol);
+      const noneSw = document.createElement('div');
+      noneSw.className = 'sw sw-none'; noneSw.title = '无颜色（左键无填充 / 右键无轮廓）';
+      noneSw.onclick = async () => applyState(await rpc('set_color', { target: 'fill', hex: 'none' }));
+      noneSw.oncontextmenu = async (e) => { e.preventDefault(); applyState(await rpc('set_color', { target: 'stroke', hex: 'none' })); };
+      paletteEl.appendChild(noneSw);
       for (const sw of state.palette) {
-        const el = document.createElement('div'); el.className = 'swatch';
+        const el = document.createElement('div'); el.className = 'sw';
         const hex = '#' + sw.rgba.slice(0, 3).map((v) => v.toString(16).padStart(2, '0')).join('');
-        el.style.background = hex; el.title = `${sw.name} (${hex}) — 左键填充 / 右键描边`;
+        el.style.background = hex; el.title = `${sw.name} (${hex}) 左键填充 / 右键轮廓`;
         el.onclick = async () => applyState(await rpc('set_color', { target: 'fill', hex }));
         el.oncontextmenu = async (e) => { e.preventDefault(); applyState(await rpc('set_color', { target: 'stroke', hex })); };
         paletteEl.appendChild(el);
@@ -642,56 +753,82 @@
 
   function setTool(next) {
     tool = next;
-    document.querySelectorAll('.tbtn').forEach((b) => b.classList.toggle('active', b.dataset.tool === next));
-    stTool.textContent = `工具: ${next}`; render();
+    document.querySelectorAll('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === next));
+    const hints = {
+      select: '挑选工具：单击选择，拖动移动，Shift+单击多选触发布尔与对齐',
+      node: '形状/节点工具：选中对象后直接拖拽白色锚点或蓝色贝塞尔手柄',
+      knife: '刻刀工具：单击选中对象将其一分为二',
+      pan: '平移工具：按住拖拽画布，滚轮缩放',
+      rect: '矩形工具：在白色页面上单击放置矩形',
+      ellipse: '椭圆工具：在白色页面上单击放置椭圆',
+      polygon: '多边形工具：在页面上单击放置六边形',
+      star: '星形工具：在页面上单击放置五角星',
+      spiral: '螺旋线工具：在页面上单击放置螺旋曲线',
+      graph_paper: '图纸网格工具：在页面上单击放置网格',
+      text: '文本工具：在页面上单击输入美术字'
+    };
+    stHint.textContent = hints[next] || '';
+    render();
   }
-  document.querySelectorAll('.tbtn').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
-  document.querySelectorAll('[data-shape]').forEach((b) => b.addEventListener('click', async () => applyState(await rpc('shaping', { mode: b.dataset.shape }))));
-  document.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', async () => applyState(await rpc('align', { mode: b.dataset.align }))));
-  document.querySelectorAll('[data-dist]').forEach((b) => b.addEventListener('click', async () => applyState(await rpc('distribute', { axis: b.dataset.dist }))));
-  document.querySelectorAll('[data-xf]').forEach((b) => b.addEventListener('click', async () => applyState(await rpc('transform_selected', { action: b.dataset.xf, value: Number(b.dataset.val) }))));
-  document.querySelectorAll('[data-z]').forEach((b) => b.addEventListener('click', async () => applyState(await rpc('reorder', { dir: b.dataset.z }))));
 
-  document.getElementById('pagePreset').onchange = async (e) => applyState(await rpc('set_page_setup', { preset: e.target.value }));
-  document.getElementById('btnFlipPage').onclick = async () => applyState(await rpc('set_page_setup', { flip_orientation: true }));
-  document.getElementById('btnAddGuide').onclick = async () => applyState(await rpc('add_guideline', { vertical: true, coord: state ? state.width * 0.5 : 480 }));
-  document.getElementById('btnUndo').onclick = async () => applyState(await rpc('undo'));
-  document.getElementById('btnRedo').onclick = async () => applyState(await rpc('redo'));
-  document.getElementById('btnDup').onclick = async () => applyState(await rpc('duplicate_selected'));
-  document.getElementById('btnGroup').onclick = async () => applyState(await rpc('group_selected'));
-  document.getElementById('btnUngroup').onclick = async () => applyState(await rpc('ungroup_selected'));
-  document.getElementById('btnLock').onclick = async () => applyState(await rpc('toggle_lock'));
-  document.getElementById('btnDelete').onclick = async () => applyState(await rpc('delete_selected'));
-  document.getElementById('btnCurve').onclick = async () => applyState(await rpc('convert_to_curves'));
-  document.getElementById('btnGrad').onclick = async () => applyState(await rpc('set_fountain_fill', { kind: 'linear', start: '#6366f1', end: '#38bdf8' }));
-  document.getElementById('btnDash').onclick = async () => { dashOn = !dashOn; applyState(await rpc('set_outline', { dashed: dashOn })); };
-  document.getElementById('btnShadow').onclick = async () => applyState(await rpc('toggle_drop_shadow'));
-  document.getElementById('btnContour').onclick = async () => applyState(await rpc('effect_contour', { steps: 3, offset: 12 }));
-  document.getElementById('btnBlend').onclick = async () => applyState(await rpc('effect_blend', { steps: 5 }));
-  document.getElementById('btnExtrude').onclick = async () => applyState(await rpc('effect_extrude', { dx: 26, dy: 22 }));
-  document.getElementById('btnEnvelope').onclick = async () => applyState(await rpc('effect_envelope_perspective'));
-  document.getElementById('btnPowerClip').onclick = async () => applyState(await rpc('powerclip_place'));
-  document.getElementById('btnKnife').onclick = async () => applyState(await rpc('knife_split', { vertical: true }));
-  document.getElementById('btnPathText').onclick = async () => {
-    const txt = window.prompt('输入路径文字内容:', 'VectorDraw Path Text');
-    if (txt) applyState(await rpc('fit_text_to_path', { content: txt, font_size: 24 }));
-  };
+  // Wire Toolbox, Docker Tabs, Menu & Standard Bar
+  document.querySelectorAll('.tool').forEach((b) => b.onclick = () => setTool(b.dataset.tool));
+  document.querySelectorAll('.dtab').forEach((b) => b.onclick = () => {
+    dockerTab = b.dataset.dtab;
+    document.querySelectorAll('.dtab').forEach((x) => x.classList.toggle('active', x === b));
+    renderDocker();
+  });
 
-  function downloadBlob(name, content, mime) {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type: mime })); a.download = name; a.click();
-  }
-  document.getElementById('btnSaveVdraw').onclick = async () => downloadBlob('project.vdraw', JSON.stringify((await rpc('save_vdraw')).vdraw, null, 2), 'application/json');
-  document.getElementById('btnLoadVdraw').onclick = () => document.getElementById('vdrawFile').click();
+  const doUndo = async () => applyState(await rpc('undo'));
+  const doRedo = async () => applyState(await rpc('redo'));
+  const doDup = async () => applyState(await rpc('duplicate_selected'));
+  const doDel = async () => applyState(await rpc('delete_selected'));
+  const doSave = async () => downloadBlob('design.vdraw', JSON.stringify((await rpc('save_vdraw')).vdraw, null, 2), 'application/json');
+  const doOpen = () => document.getElementById('vdrawFile').click();
+  const doSvg = async () => downloadBlob('vectordraw.svg', (await rpc('export_svg')).svg, 'image/svg+xml');
+  const doPdf = async () => downloadBlob('vectordraw-cmyk.pdf', (await rpc('export_pdf_base64', { cmyk: true })).raw_ascii, 'application/pdf');
+  const doEps = async () => downloadBlob('vectordraw.eps', (await rpc('export_eps')).eps, 'application/postscript');
+  const doVf = async () => downloadBlob('vectordraw.vectorfilm.json', JSON.stringify(await rpc('export_vectorfilm'), null, 2), 'application/json');
+
+  document.getElementById('bSave').onclick = document.getElementById('mSaveVdraw').onclick = doSave;
+  document.getElementById('bOpen').onclick = document.getElementById('mLoadVdraw').onclick = doOpen;
+  document.getElementById('bUndo').onclick = document.getElementById('mUndo').onclick = doUndo;
+  document.getElementById('bRedo').onclick = document.getElementById('mRedo').onclick = doRedo;
+  document.getElementById('bDup').onclick = document.getElementById('mDup').onclick = doDup;
+  document.getElementById('bDel').onclick = document.getElementById('mDel').onclick = doDel;
+  document.getElementById('bExpSvg').onclick = document.getElementById('mExpSvg').onclick = doSvg;
+  document.getElementById('bExpPdf').onclick = document.getElementById('mExpPdf').onclick = doPdf;
+  document.getElementById('bExpVf').onclick = document.getElementById('mExpVf').onclick = doVf;
+  document.getElementById('mExpEps').onclick = doEps;
+  document.getElementById('mExpPng').onclick = () => { const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'vectordraw.png'; a.click(); };
+  document.getElementById('mZoom100').onclick = () => { zoom = 1; zoomSelect.value = '1'; render(); };
+  document.getElementById('mZoomFit').onclick = () => { zoom = 0.9; panX = 56; panY = 30; zoomSelect.value = '0.9'; render(); };
+  document.getElementById('mAddGuideV').onclick = async () => applyState(await rpc('add_guideline', { vertical: true }));
+  document.getElementById('mAddGuideH').onclick = async () => applyState(await rpc('add_guideline', { vertical: false }));
+  document.getElementById('mAddPage').onclick = async () => applyState(await rpc('add_page'));
+  document.getElementById('mFlipPage').onclick = async () => applyState(await rpc('set_page_setup', { flip_orientation: true }));
+  document.querySelectorAll('[data-preset]').forEach((b) => b.onclick = async () => applyState(await rpc('set_page_setup', { preset: b.dataset.preset })));
+  document.getElementById('mGroup').onclick = async () => applyState(await rpc('group_selected'));
+  document.getElementById('mUngroup').onclick = async () => applyState(await rpc('ungroup_selected'));
+  document.getElementById('mLock').onclick = async () => applyState(await rpc('toggle_lock'));
+  document.getElementById('mFront').onclick = async () => applyState(await rpc('reorder', { dir: 'front' }));
+  document.getElementById('mBack').onclick = async () => applyState(await rpc('reorder', { dir: 'back' }));
+  document.getElementById('mCurve').onclick = async () => { setTool('node'); applyState(await rpc('convert_to_curves')); };
+  document.getElementById('mPowerClip').onclick = async () => applyState(await rpc('powerclip_place'));
+  document.getElementById('mContour').onclick = async () => applyState(await rpc('effect_contour', { steps: 3, offset: 12 }));
+  document.getElementById('mBlend').onclick = async () => applyState(await rpc('effect_blend', { steps: 5 }));
+  document.getElementById('mEnvelope').onclick = async () => applyState(await rpc('effect_envelope_perspective'));
+  document.getElementById('mExtrude').onclick = async () => applyState(await rpc('effect_extrude', { dx: 22, dy: 18 }));
+  document.getElementById('mShadow').onclick = async () => applyState(await rpc('toggle_drop_shadow'));
+  document.getElementById('mPathText').onclick = async () => { const t = window.prompt('输入路径文字:', 'VectorDraw Studio'); if (t) applyState(await rpc('fit_text_to_path', { content: t, font_size: 22 })); };
+
+  zoomSelect.onchange = () => { zoom = Number(zoomSelect.value) || 1; render(); };
   document.getElementById('vdrawFile').onchange = async (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     applyState(await rpc('load_vdraw', { pages: JSON.parse(await f.text()) }));
   };
-  document.getElementById('btnExportSvg').onclick = async () => downloadBlob('vectordraw.svg', (await rpc('export_svg')).svg, 'image/svg+xml');
-  document.getElementById('btnExportPdf').onclick = async () => downloadBlob('vectordraw-cmyk.pdf', (await rpc('export_pdf_base64', { cmyk: true })).raw_ascii, 'application/pdf');
-  document.getElementById('btnExportEps').onclick = async () => downloadBlob('vectordraw.eps', (await rpc('export_eps')).eps, 'application/postscript');
-  document.getElementById('btnExportPng').onclick = () => { const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'vectordraw.png'; a.click(); };
-  document.getElementById('btnExportVf').onclick = async () => downloadBlob('vectordraw.vectorfilm.json', JSON.stringify(await rpc('export_vectorfilm'), null, 2), 'application/json');
 
+  // Canvas pointer interactions
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
@@ -716,7 +853,7 @@
         }
       }
     }
-    if (tool === 'select' && state) {
+    if ((tool === 'select' || tool === 'knife') && state) {
       let hit = null;
       for (let i = state.objects.length - 1; i >= 0; i--) {
         const [x0, y0, x1, y1] = state.objects[i].bounds;
@@ -724,6 +861,7 @@
       }
       if (hit) {
         applyState(await rpc('select', { ids: e.shiftKey ? Array.from(new Set([...state.selection, hit.id])) : [hit.id] }));
+        if (tool === 'knife') { applyState(await rpc('knife_split', { vertical: true })); return; }
         drag = { mode: 'move', ox: wx, oy: wy };
       } else applyState(await rpc('select', { ids: [] }));
       return;
@@ -741,7 +879,7 @@
   canvas.addEventListener('pointermove', (e) => {
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const [wx, wy] = screenToWorld(sx, sy);
-    stCoord.textContent = `X: ${wx.toFixed(1)}  Y: ${wy.toFixed(1)}  |  缩放: ${Math.round(zoom * 100)}%`;
+    stCoord.textContent = `${wx.toFixed(1)}, ${wy.toFixed(1)}`;
     if (drag && drag.mode === 'pan') { panX = drag.ox + (sx - drag.sx); panY = drag.oy + (sy - drag.sy); render(); }
   });
 
@@ -758,18 +896,23 @@
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey && e.key.toLowerCase() === 'z') document.getElementById('btnUndo').click();
-    else if (e.ctrlKey && e.key.toLowerCase() === 'y') document.getElementById('btnRedo').click();
-    else if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); document.getElementById('btnDup').click(); }
-    else if (e.ctrlKey && e.key.toLowerCase() === 'g') { e.preventDefault(); document.getElementById('btnGroup').click(); }
-    else if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); document.getElementById('btnUngroup').click(); }
-    else if (e.key === 'Delete') document.getElementById('btnDelete').click();
+    if (e.ctrlKey && e.key.toLowerCase() === 'z') doUndo();
+    else if (e.ctrlKey && e.key.toLowerCase() === 'y') doRedo();
+    else if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); doDup(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'g') { e.preventDefault(); rpc('group_selected').then(applyState); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); rpc('ungroup_selected').then(applyState); }
+    else if (e.key === 'Delete') doDel();
     else if (!e.ctrlKey && !e.metaKey) {
-      const map = { v: 'select', a: 'node', r: 'rect', o: 'ellipse', s: 'star', y: 'polygon', g: 'spiral', d: 'graph_paper', t: 'text', h: 'pan' };
+      const map = { v: 'select', a: 'node', k: 'knife', r: 'rect', o: 'ellipse', s: 'star', y: 'polygon', g: 'spiral', d: 'graph_paper', t: 'text', h: 'pan' };
       if (map[e.key.toLowerCase()]) setTool(map[e.key.toLowerCase()]);
     }
   });
 
   window.addEventListener('resize', render);
-  rpc('get_state').then(applyState);
+
+  // Probe local Rust RPC backend first; seamlessly fall back to browser engine on GitHub Pages
+  fetch('/api/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"method":"get_state","params":{}}' })
+    .then((r) => r.ok ? r.json() : Promise.reject())
+    .then((d) => { if (d && d.ok) { useBackend = true; applyState(d.result); } else { applyState(localDispatch('get_state')); } })
+    .catch(() => { applyState(localDispatch('get_state')); });
 })();
