@@ -8,50 +8,88 @@
 </head>
 <body>
   <header class="menubar">
-    <div class="brand"><div class="logo">VD</div><span>VectorDraw Studio</span><span class="badge">CorelDRAW Shell · VectorFilm Core</span></div>
+    <div class="brand">
+      <div class="logo">VD</div>
+      <span>VectorDraw Studio</span>
+      <select id="pagePreset" class="mbtn" title="页面尺寸预设">
+        <option value="default">画板 960×540</option>
+        <option value="a4">A4 纵向 (mm)</option>
+        <option value="a4_landscape">A4 横向 (mm)</option>
+        <option value="business_card">名片 90×54mm</option>
+        <option value="1080p">1080p 屏幕</option>
+      </select>
+      <button class="mbtn" id="btnFlipPage" title="横竖版面切换">⇄ 翻转版面</button>
+      <button class="mbtn" id="btnAddGuide" title="添加垂直参考线">┼ 参考线</button>
+    </div>
     <div class="menu-actions">
       <button class="mbtn" id="btnUndo" title="Ctrl+Z">↶ 撤销</button>
       <button class="mbtn" id="btnRedo" title="Ctrl+Y">↷ 重做</button>
       <span class="sep"></span>
-      <button class="mbtn" id="btnExportSvg">导出 SVG</button>
-      <button class="mbtn" id="btnExportPdf">导出印刷 PDF (CMYK)</button>
-      <button class="mbtn primary" id="btnExportVf">发送到 VectorFilm 动画</button>
+      <button class="mbtn" id="btnSaveVdraw">保存 .vdraw</button>
+      <button class="mbtn" id="btnLoadVdraw">打开 .vdraw</button>
+      <input type="file" id="vdrawFile" accept=".vdraw,.json" style="display:none" />
+      <span class="sep"></span>
+      <button class="mbtn" id="btnExportSvg">SVG</button>
+      <button class="mbtn" id="btnExportPdf">PDF (CMYK)</button>
+      <button class="mbtn" id="btnExportEps">EPS</button>
+      <button class="mbtn" id="btnExportPng">PNG</button>
+      <button class="mbtn primary" id="btnExportVf">VectorFilm 动画</button>
     </div>
   </header>
 
   <div class="propbar">
-    <span class="grp-lbl">造型布尔:</span>
+    <span class="grp-lbl">变换与组织:</span>
+    <button class="pbtn" id="btnDup" title="Ctrl+D">再制</button>
+    <button class="pbtn" data-xf="rotate" data-val="15">旋转+15°</button>
+    <button class="pbtn" data-xf="mirror_h" data-val="0">水平镜像</button>
+    <button class="pbtn" data-xf="mirror_v" data-val="0">垂直镜像</button>
+    <button class="pbtn" data-xf="skew_x" data-val="12">倾斜</button>
+    <button class="pbtn" id="btnGroup" title="Ctrl+G">编组</button>
+    <button class="pbtn" id="btnUngroup" title="Ctrl+U">解组</button>
+    <button class="pbtn" id="btnLock">锁定</button>
+    <button class="pbtn" data-z="front">置顶</button>
+    <button class="pbtn" data-z="back">置底</button>
+    <span class="sep"></span>
+    <span class="grp-lbl">7 造型布尔:</span>
     <button class="pbtn" data-shape="weld">焊接</button>
     <button class="pbtn" data-shape="trim">修剪</button>
     <button class="pbtn" data-shape="intersect">相交</button>
     <button class="pbtn" data-shape="simplify">简化</button>
     <button class="pbtn" data-shape="front_minus_back">前减后</button>
     <button class="pbtn" data-shape="back_minus_front">后减前</button>
-    <button class="pbtn" data-shape="boundary">创建边界</button>
+    <button class="pbtn" data-shape="boundary">边界</button>
     <span class="sep"></span>
-    <span class="grp-lbl">交互特效:</span>
+    <span class="grp-lbl">特效与填充:</span>
+    <button class="pbtn" id="btnGrad">渐变填充</button>
+    <button class="pbtn" id="btnDash">虚线轮廓</button>
+    <button class="pbtn" id="btnShadow">阴影</button>
     <button class="pbtn" id="btnContour">轮廓图</button>
     <button class="pbtn" id="btnBlend">调和</button>
-    <button class="pbtn" id="btnExtrude">2.5D 立体化</button>
-    <button class="pbtn" id="btnEnvelope">封套透视</button>
+    <button class="pbtn" id="btnExtrude">2.5D立体</button>
+    <button class="pbtn" id="btnEnvelope">封套</button>
+    <button class="pbtn" id="btnPowerClip" title="先选内容对象，Shift再选容器">PowerClip</button>
+    <button class="pbtn" id="btnPathText">路径文字</button>
+    <button class="pbtn" id="btnKnife">刻刀切分</button>
+    <button class="pbtn" id="btnCurve">转曲</button>
     <span class="sep"></span>
-    <button class="pbtn" id="btnCurve">转曲 (Ctrl+Q)</button>
     <button class="pbtn" data-align="left">左对齐</button>
-    <button class="pbtn" data-align="center_x">水平居中</button>
-    <button class="pbtn" data-align="top">顶对齐</button>
+    <button class="pbtn" data-align="center_x">居中</button>
+    <button class="pbtn" data-dist="h">水平分布</button>
     <button class="pbtn danger" id="btnDelete">删除</button>
   </div>
 
   <div class="workspace">
     <aside class="toolbox">
       <button class="tbtn active" data-tool="select" title="挑选工具 (V)">↖</button>
-      <button class="tbtn" data-tool="node" title="形状/节点工具 (A)">❖</button>
-      <button class="tbtn" data-tool="rect" title="矩形工具 (R)">▭</button>
-      <button class="tbtn" data-tool="ellipse" title="椭圆形工具 (O)">◯</button>
-      <button class="tbtn" data-tool="star" title="星形工具 (S)">★</button>
-      <button class="tbtn" data-tool="polygon" title="多边形工具 (Y)">⬡</button>
-      <button class="tbtn" data-tool="text" title="文本工具 (T)">T</button>
-      <button class="tbtn" data-tool="pan" title="平移视图 (H)">✋</button>
+      <button class="tbtn" data-tool="node" title="形状/节点工具 (A) — 拖拽贝塞尔锚点">❖</button>
+      <button class="tbtn" data-tool="rect" title="矩形/圆角矩形 (R)">▭</button>
+      <button class="tbtn" data-tool="ellipse" title="椭圆形 (O)">◯</button>
+      <button class="tbtn" data-tool="star" title="星形 (S)">★</button>
+      <button class="tbtn" data-tool="polygon" title="多边形 (Y)">⬡</button>
+      <button class="tbtn" data-tool="spiral" title="螺旋线 (G)">🌀</button>
+      <button class="tbtn" data-tool="graph_paper" title="图纸网格 (D)">▦</button>
+      <button class="tbtn" data-tool="text" title="美术字文本 (T)">T</button>
+      <button class="tbtn" data-tool="pan" title="平移画布 (H)">✋</button>
     </aside>
 
     <main class="stage-area">
@@ -63,7 +101,10 @@
       <div class="docker-hd"><span>对象管理器</span><span id="objCount">0</span></div>
       <div class="layer-list" id="layerList"></div>
       <div class="docker-info" id="dockerInfo">
-        左键点击右侧色板设<strong>填充色</strong>，右键点击设<strong>轮廓描边色</strong>。Shift+点击可多选对象执行布尔/调和/对齐。
+        <div><strong>CorelDRAW 快捷键与操作：</strong></div>
+        <div>• 右侧色板：左键设填充 / 右键设描边，顶部 ✕ 清除颜色</div>
+        <div>• Shift + 点击多选，执行 7 种布尔、调和、编组、PowerClip 或分布</div>
+        <div>• 节点工具 (A) 直接拖拽曲线锚点实时变形</div>
       </div>
     </aside>
 

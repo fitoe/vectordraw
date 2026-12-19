@@ -1,22 +1,23 @@
 # VectorDraw Studio
 
-Open-source **CorelDRAW-style** vector graphics design studio built as a **thin outer application shell** on top of the [`vectorfilm-plugin-editor`](https://github.com/fitoe/vectorfilm/tree/main/plugins/vectorfilm-plugin-editor) framework.
+Open-source **CorelDRAW-parity** vector graphics design studio built as a **thin outer application shell** on top of the [`vectorfilm-plugin-editor`](https://github.com/fitoe/vectorfilm/tree/main/plugins/vectorfilm-plugin-editor) framework.
 
-## Architecture: Thin Shell, Reusable Core
+## Architecture: Core in Framework, Shell in VectorDraw
 
-All geometry, Bezier node continuity (`Cusp` / `Smooth` / `Symmetric`), 7 CorelDRAW Shaping booleans, interactive effects (`Contour`, `Blend`, `Envelope`, `Extrude`, `Fit Text to Path`), CMYK color management, multi-page documents, and native print-ready PDF 1.4 / SVG / VectorFilm export live inside the reusable **`vectorfilm-plugin-editor`** framework.
+All geometry, Bezier node continuity, shaping booleans, interactive effects, CMYK color management, and print exporters live inside **`vectorfilm-plugin-editor`**. `vectordraw` contains **only the outer CorelDRAW-style UI & thin RPC launcher**.
 
-`vectordraw` contains **only the outer studio UI & thin RPC host** (`src/main.rs` + `ui/`):
+### CorelDRAW Feature Matrix Covered
 
-- **Top Menu & Context Property Bar**: Undo/Redo, 7 Shaping Booleans (`Weld`, `Trim`, `Intersect`, `Simplify`, `Front-Back`, `Back-Front`, `Boundary`), `Contour`, `Blend`, `Extrude`, `Envelope`, `Convert to Curves`, Align, Export SVG / CMYK PDF / VectorFilm `.json`.
-- **Left Professional Toolbox**: Pick/Select, Shape/Node Editor, Rectangle, Ellipse, Star, Polygon, Text, Hand Pan.
-- **Infinite Canvas + Dynamic Rulers + Multi-Page Tabs**: Zoom/pan around cursor, add & switch pages (`Page 1`, `Page 2`, ...).
-- **Right Object Manager Docker & Signature Vertical CMYK Palette**: Left-click sets Fill, Right-click sets Outline/Stroke!
+- **Full Toolbox**: Pick (`V`), Shape/Node Bezier Editor (`A`), Rectangle / Rounded Rect (`R`), Ellipse (`O`), Star (`S`), Polygon (`Y`), Spiral (`G`), Graph Paper (`D`), Artistic Text (`T`), Path Text (`Fit Text to Path`), Knife Split, Hand Pan (`H`).
+- **Transforms & Organization**: Exact Move, Duplicate (`Ctrl+D`), Rotate, Mirror H/V, Skew, Group/Ungroup (`Ctrl+G` / `Ctrl+U`), Lock/Unlock, Z-Order (Front/Back/Forward/Backward), Align & Distribute H/V, Unlimited Undo/Redo.
+- **All 7 CorelDRAW Shaping Booleans**: `Weld`, `Trim`, `Intersect`, `Simplify`, `Front Minus Back`, `Back Minus Front`, `Create Boundary`.
+- **Signature Interactive Effects**: `Contour`, `Blend`, `Envelope`, `2.5D Extrude`, `Drop Shadow`, `PowerClip` container clipping, `Fountain Fill` (Linear/Radial gradient), Dashed Outline Pen.
+- **Print & Multi-Page Prepress**: Multi-page tabs, Page Presets (`A4`, `A4 Landscape`, `Business Card 90×54mm`, `1080p`), Orientation Flip, Bleed lines, Guidelines, Vertical CMYK Palette (Left-click = Fill, Right-click = Stroke, `✕` = None).
+- **File I/O**: Save/Load `.vdraw`, Export **SVG**, **CMYK PDF 1.4**, **CMYK EPS 3.0**, **PNG**, and **VectorFilm `.json` Animation**.
 
 ## Quick Start
 
 ```powershell
-# Clone alongside vectorfilm (or point Cargo.toml to vectorfilm-plugin-editor)
 cargo run --release
 # Open http://127.0.0.1:7980 in your browser
 ```
