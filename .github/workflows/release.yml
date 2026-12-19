@@ -1,0 +1,55 @@
+name: Release Desktop Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: vectordraw-windows-x86_64.exe
+            bin: target/release/vectordraw.exe
+          - os: macos-latest
+            artifact: vectordraw-macos-arm64
+            bin: target/release/vectordraw
+          - os: ubuntu-latest
+            artifact: vectordraw-linux-x86_64
+            bin: target/release/vectordraw
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout vectordraw
+        uses: actions/checkout@v4
+        with:
+          path: vectordraw
+
+      - name: Checkout vectorfilm framework
+        uses: actions/checkout@v4
+        with:
+          repository: fitoe/vectorfilm
+          path: vectorfilm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binary
+        working-directory: vectordraw
+        run: cargo build --release
+
+      - name: Stage artifact
+        working-directory: vectordraw
+        shell: bash
+        run: cp "${{ matrix.bin }}" "${{ matrix.artifact }}"
+
+      - name: Upload to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: vectordraw/${{ matrix.artifact }}

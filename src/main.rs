@@ -79,19 +79,49 @@ fn handle_client(mut stream: TcpStream, session: Arc<Mutex<EditorSession>>) {
     }
 }
 
+fn open_browser(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
 fn main() {
-    let port: u16 = std::env::args()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
+    let args: Vec<String> = std::env::args().collect();
+    let no_browser = args.iter().any(|a| a == "--no-browser");
+    let preferred_port: u16 = args
+        .iter()
+        .skip(1)
+        .find_map(|s| s.parse::<u16>().ok())
         .unwrap_or(7980);
-    let addr = format!("127.0.0.1:{port}");
-    let listener = TcpListener::bind(&addr).expect("failed to bind vectordraw port");
+
+    let listener = TcpListener::bind(format!("127.0.0.1:{preferred_port}"))
+        .or_else(|_| TcpListener::bind("127.0.0.1:0"))
+        .expect("failed to bind local port for VectorDraw Studio");
+    let local_addr = listener.local_addr().expect("failed to inspect bound addr");
+    let url = format!("http://{local_addr}");
     let session = Arc::new(Mutex::new(EditorSession::default()));
 
     println!("====================================================");
-    println!("  VectorDraw Studio (Powered by VectorFilm Core)");
-    println!("  Open in browser: http://{addr}");
+    println!("  VectorDraw Studio (Rust Desktop Edition v0.1.0)");
+    println!("  Powered by VectorFilm Editor Framework");
+    println!("  Studio URL: {url}");
+    println!("  Press Ctrl+C to quit.");
     println!("====================================================");
+
+    if !no_browser {
+        open_browser(&url);
+    }
 
     for incoming in listener.incoming().flatten() {
         let sess = Arc::clone(&session);
