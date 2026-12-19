@@ -1,8 +1,6 @@
 (function () {
   'use strict';
 
-  // Auto-detect: uses Rust backend `/api/rpc` when running via `cargo run`,
-  // or falls back seamlessly to built-in pure-browser session on GitHub Pages!
   const PALETTE = [
     ['Black', [0, 0, 0, 255]], ['90% Black', [26, 26, 26, 255]], ['70% Black', [77, 77, 77, 255]],
     ['50% Black', [128, 128, 128, 255]], ['20% Black', [204, 204, 204, 255]], ['White', [255, 255, 255, 255]],
@@ -19,17 +17,22 @@
     if (h.length !== 6) return [99, 102, 241, 255];
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16), 255];
   }
-  function corner(x, y) { return { anchor: [x, y], handle_in: [x, y], handle_out: [x, y] }; }
+  function rgbaToCmyk(c) {
+    const r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, k = 1 - Math.max(r, g, b);
+    if (1 - k < 1e-6) return [0, 0, 0, 1];
+    return [(1 - r - k) / (1 - k), (1 - g - k) / (1 - k), (1 - b - k) / (1 - k), k];
+  }
+  function corner(x, y) { return { anchor: [x, y], handle_in: [x, y], handle_out: [x, y], node_type: 'cusp' }; }
   function rectPath(x, y, w, h) { return { closed: true, nodes: [corner(x, y), corner(x + w, y), corner(x + w, y + h), corner(x, y + h)] }; }
   function ellipsePath(cx, cy, rx, ry) {
     const kx = rx * 0.5522848, ky = ry * 0.5522848;
     return {
       closed: true,
       nodes: [
-        { anchor: [cx + rx, cy], handle_in: [cx + rx, cy - ky], handle_out: [cx + rx, cy + ky] },
-        { anchor: [cx, cy + ry], handle_in: [cx + kx, cy + ry], handle_out: [cx - kx, cy + ry] },
-        { anchor: [cx - rx, cy], handle_in: [cx - rx, cy + ky], handle_out: [cx - rx, cy - ky] },
-        { anchor: [cx, cy - ry], handle_in: [cx - kx, cy - ry], handle_out: [cx + kx, cy - ry] }
+        { anchor: [cx + rx, cy], handle_in: [cx + rx, cy - ky], handle_out: [cx + rx, cy + ky], node_type: 'symmetric' },
+        { anchor: [cx, cy + ry], handle_in: [cx + kx, cy + ry], handle_out: [cx - kx, cy + ry], node_type: 'symmetric' },
+        { anchor: [cx - rx, cy], handle_in: [cx - rx, cy + ky], handle_out: [cx - rx, cy - ky], node_type: 'symmetric' },
+        { anchor: [cx, cy - ry], handle_in: [cx - kx, cy - ry], handle_out: [cx + kx, cy - ry], node_type: 'symmetric' }
       ]
     };
   }
@@ -52,6 +55,22 @@
     for (let r = 1; r < rows; r++) { const gy = y + (h * r) / rows; nodes.push(corner(x, gy), corner(x + w, gy), corner(x, gy)); }
     return { closed: false, nodes };
   }
+  function fitFreehand(pts, closed) {
+    const kept = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const last = kept[kept.length - 1];
+      if (Math.hypot(pts[i][0] - last[0], pts[i][1] - last[1]) >= 6) kept.push(pts[i]);
+    }
+    if (kept.length < 2) kept.push(pts[pts.length - 1]);
+    return {
+      closed,
+      nodes: kept.map((p, i, arr) => {
+        const prev = arr[Math.max(0, i - 1)], next = arr[Math.min(arr.length - 1, i + 1)];
+        const tx = (next[0] - prev[0]) / 6, ty = (next[1] - prev[1]) / 6;
+        return { anchor: p, handle_in: [p[0] - tx, p[1] - ty], handle_out: [p[0] + tx, p[1] + ty], node_type: 'smooth' };
+      })
+    };
+  }
   function pathToSvgD(p) {
     if (!p || !p.nodes.length) return '';
     let d = `M ${p.nodes[0].anchor[0].toFixed(2)} ${p.nodes[0].anchor[1].toFixed(2)}`;
@@ -71,6 +90,61 @@
     for (const n of p.nodes) { n.anchor[0] += dx; n.anchor[1] += dy; n.handle_in[0] += dx; n.handle_in[1] += dy; n.handle_out[0] += dx; n.handle_out[1] += dy; }
   }
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+  // Real CMYK vector path PDF 1.4 & EPS 3.0 builders for zero-backend online mode
+  function buildRealPdf(d) {
+    const wpt = d.width * 0.75, hpt = d.height * 0.75;
+    let stream = 'q\n';
+    for (const o of d.objects) {
+      if (!o.visible || !o.path || !o.path.nodes.length || o.kind.kind === 'text') continue;
+      if (o.style.fill) { const c = rgbaToCmyk(o.style.fill); stream += `${c[0].toFixed(3)} ${c[1].toFixed(3)} ${c[2].toFixed(3)} ${c[3].toFixed(3)} k\n`; }
+      if (o.style.stroke) { const c = rgbaToCmyk(o.style.stroke); stream += `${(o.style.stroke_width * 0.75).toFixed(2)} w\n${c[0].toFixed(3)} ${c[1].toFixed(3)} ${c[2].toFixed(3)} ${c[3].toFixed(3)} K\n`; }
+      const mp = (pt) => [(pt[0] * 0.75).toFixed(2), (hpt - pt[1] * 0.75).toFixed(2)];
+      const [x0, y0] = mp(o.path.nodes[0].anchor);
+      stream += `${x0} ${y0} m\n`;
+      const segs = o.path.closed ? o.path.nodes.length : o.path.nodes.length - 1;
+      for (let i = 0; i < segs; i++) {
+        const a = o.path.nodes[i], b = o.path.nodes[(i + 1) % o.path.nodes.length];
+        const [c1x, c1y] = mp(a.handle_out), [c2x, c2y] = mp(b.handle_in), [tx, ty] = mp(b.anchor);
+        stream += `${c1x} ${c1y} ${c2x} ${c2y} ${tx} ${ty} c\n`;
+      }
+      if (o.path.closed) stream += 'h\n';
+      stream += (o.style.fill && o.style.stroke ? 'B' : o.style.fill ? 'f' : 'S') + '\n';
+    }
+    stream += 'Q\n';
+    let pdf = '%PDF-1.4\n';
+    const offs = [];
+    const add = (id, body) => { offs.push(pdf.length); pdf += `${id} 0 obj\n${body}\nendobj\n`; };
+    add(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    add(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+    add(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wpt.toFixed(2)} ${hpt.toFixed(2)}] /Contents 4 0 R /Resources << >> >>`);
+    add(4, `<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
+    const xref = pdf.length;
+    pdf += `xref\n0 5\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+    pdf += `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return pdf;
+  }
+
+  function buildRealEps(d) {
+    const wpt = d.width * 0.75, hpt = d.height * 0.75;
+    let out = `%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 ${Math.ceil(wpt)} ${Math.ceil(hpt)}\n%%Creator: VectorDraw Studio\n%%EndComments\ngsave\n`;
+    for (const o of d.objects) {
+      if (!o.visible || !o.path || !o.path.nodes.length || o.kind.kind === 'text') continue;
+      const mp = (pt) => [(pt[0] * 0.75).toFixed(2), (hpt - pt[1] * 0.75).toFixed(2)];
+      const [x0, y0] = mp(o.path.nodes[0].anchor);
+      out += `newpath\n${x0} ${y0} moveto\n`;
+      const segs = o.path.closed ? o.path.nodes.length : o.path.nodes.length - 1;
+      for (let i = 0; i < segs; i++) {
+        const a = o.path.nodes[i], b = o.path.nodes[(i + 1) % o.path.nodes.length];
+        const [c1x, c1y] = mp(a.handle_out), [c2x, c2y] = mp(b.handle_in), [tx, ty] = mp(b.anchor);
+        out += `${c1x} ${c1y} ${c2x} ${c2y} ${tx} ${ty} curveto\n`;
+      }
+      if (o.path.closed) out += 'closepath\n';
+      if (o.style.fill) { const c = rgbaToCmyk(o.style.fill); out += `gsave ${c[0].toFixed(3)} ${c[1].toFixed(3)} ${c[2].toFixed(3)} ${c[3].toFixed(3)} setcmykcolor fill grestore\n`; }
+      if (o.style.stroke) { const c = rgbaToCmyk(o.style.stroke); out += `${(o.style.stroke_width * 0.75).toFixed(2)} setlinewidth ${c[0].toFixed(3)} ${c[1].toFixed(3)} ${c[2].toFixed(3)} ${c[3].toFixed(3)} setcmykcolor stroke\n`; }
+    }
+    return out + 'grestore\n%%EOF\n';
+  }
 
   function createBrowserSession() {
     let seq = 3;
@@ -128,7 +202,7 @@
       }
       if (method === 'add_object') {
         pushUndo();
-        const k = params.kind || 'rect', x = params.x || 100, y = params.y || 100, w = params.w || 130, h = params.h || 95, id = `${k}_${seq++}`;
+        const k = params.kind || 'rect', x = params.x || 100, y = params.y || 100, w = Math.max(4, params.w || 130), h = Math.max(4, params.h || 95), id = `${k}_${seq++}`;
         const isOpen = k === 'spiral' || k === 'graph_paper';
         let path = rectPath(x, y, w, h), kindObj = { kind: k };
         if (k === 'ellipse') path = ellipsePath(x + w / 2, y + h / 2, w / 2, h / 2);
@@ -143,6 +217,65 @@
           visible: true, locked: false, group_id: null, powerclip_parent: null
         });
         d.selection = [id]; return snapshot();
+      }
+      if (method === 'add_custom_path' && Array.isArray(params.nodes) && params.nodes.length >= 2) {
+        pushUndo(); const id = `curve_${seq++}`;
+        d.objects.push({
+          id, name: `贝塞尔曲线 ${seq - 1}`, kind: { kind: 'path' },
+          path: { closed: !!params.closed, nodes: clone(params.nodes) },
+          style: { fill: params.closed ? [0, 160, 233, 255] : null, fountain_fill: null, stroke: [15, 23, 42, 255], stroke_width: 2, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
+          visible: true, locked: false, group_id: null, powerclip_parent: null
+        });
+        d.selection = [id]; return snapshot();
+      }
+      if (method === 'add_freehand' && Array.isArray(params.points) && params.points.length >= 2) {
+        pushUndo(); const id = `free_${seq++}`;
+        d.objects.push({
+          id, name: `手绘曲线 ${seq - 1}`, kind: { kind: 'path' },
+          path: fitFreehand(params.points, !!params.closed),
+          style: { fill: null, fountain_fill: null, stroke: [15, 23, 42, 255], stroke_width: 2, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
+          visible: true, locked: false, group_id: null, powerclip_parent: null
+        });
+        d.selection = [id]; return snapshot();
+      }
+      if (method === 'import_svg' && typeof params.svg === 'string') {
+        pushUndo();
+        const parser = new DOMParser(), xml = parser.parseFromString(params.svg, 'image/svg+xml');
+        const paths = xml.querySelectorAll('path[d]');
+        const added = [];
+        paths.forEach((el) => {
+          const dStr = el.getAttribute('d') || '';
+          const nums = dStr.match(/-?\d*\.?\d+/g);
+          if (nums && nums.length >= 4) {
+            const nodes = [];
+            for (let i = 0; i + 1 < nums.length; i += 2) nodes.push(corner(Number(nums[i]), Number(nums[i + 1])));
+            const id = `svg_${seq++}`;
+            d.objects.push({
+              id, name: `SVG 路径 ${seq - 1}`, kind: { kind: 'path' },
+              path: { closed: /[zZ]\s*$/.test(dStr), nodes },
+              style: { fill: [59, 130, 246, 220], fountain_fill: null, stroke: [15, 23, 42, 255], stroke_width: 1.5, stroke_dash: [], stroke_cap: 'round', stroke_join: 'round', opacity: 1, drop_shadow: null },
+              visible: true, locked: false, group_id: null, powerclip_parent: null
+            });
+            added.push(id);
+          }
+        });
+        if (added.length) d.selection = added;
+        return snapshot();
+      }
+      if (method === 'set_bounds') {
+        pushUndo();
+        for (const id of d.selection) {
+          const o = d.objects.find((x) => x.id === id);
+          if (!o || o.locked || !o.path) continue;
+          const [x0, y0, x1, y1] = pathBounds(o.path), cw = Math.max(1e-3, x1 - x0), ch = Math.max(1e-3, y1 - y0);
+          const nx = params.x != null ? Number(params.x) : x0, ny = params.y != null ? Number(params.y) : y0;
+          const nw = params.w != null ? Math.max(2, Number(params.w)) : cw, nh = params.h != null ? Math.max(2, Number(params.h)) : ch;
+          const sx = nw / cw, sy = nh / ch;
+          for (const n of o.path.nodes) for (const pt of [n.anchor, n.handle_in, n.handle_out]) {
+            pt[0] = nx + (pt[0] - x0) * sx; pt[1] = ny + (pt[1] - y0) * sy;
+          }
+        }
+        return snapshot();
       }
       if (method === 'move_selected') {
         pushUndo();
@@ -198,6 +331,7 @@
           const o = d.objects.find((x) => x.id === id); if (!o || o.locked || !o.path) continue;
           const [x0, y0, x1, y1] = pathBounds(o.path), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
           const act = params.action, val = Number(params.value) || 15;
+          if (act === 'reverse') { o.path.nodes.reverse(); o.path.nodes.forEach((n) => { const t = n.handle_in; n.handle_in = n.handle_out; n.handle_out = t; }); continue; }
           const mapPt = (pt) => {
             const dx = pt[0] - cx, dy = pt[1] - cy;
             if (act === 'rotate') { const r = (val * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r); pt[0] = cx + dx * c - dy * s; pt[1] = cy + dx * s + dy * c; }
@@ -223,14 +357,10 @@
         const minX = Math.min(...bs.map((b) => b[0])), maxX = Math.max(...bs.map((b) => b[2])), midX = (minX + maxX) / 2;
         const minY = Math.min(...bs.map((b) => b[1])), maxY = Math.max(...bs.map((b) => b[3])), midY = (minY + maxY) / 2;
         sel.forEach((o, i) => {
-          const b = bs[i];
-          let dx = 0, dy = 0;
-          if (params.mode === 'left') dx = minX - b[0];
-          else if (params.mode === 'center_x') dx = midX - (b[0] + b[2]) / 2;
-          else if (params.mode === 'right') dx = maxX - b[2];
-          else if (params.mode === 'top') dy = minY - b[1];
-          else if (params.mode === 'center_y') dy = midY - (b[1] + b[3]) / 2;
-          else if (params.mode === 'bottom') dy = maxY - b[3];
+          const b = bs[i]; let dx = 0, dy = 0;
+          if (params.mode === 'left') dx = minX - b[0]; else if (params.mode === 'center_x') dx = midX - (b[0] + b[2]) / 2;
+          else if (params.mode === 'right') dx = maxX - b[2]; else if (params.mode === 'top') dy = minY - b[1];
+          else if (params.mode === 'center_y') dy = midY - (b[1] + b[3]) / 2; else if (params.mode === 'bottom') dy = maxY - b[3];
           if (o.kind.kind === 'text') { o.kind.x += dx; o.kind.y += dy; } else translatePath(o.path, dx, dy);
         });
         return snapshot();
@@ -281,7 +411,7 @@
             for (let i = 0; i < cnt; i++) {
               const na = a.path.nodes[i % a.path.nodes.length], nb = b.path.nodes[i % b.path.nodes.length];
               const l2 = (u, v) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t];
-              nodes.push({ anchor: l2(na.anchor, nb.anchor), handle_in: l2(na.handle_in, nb.handle_in), handle_out: l2(na.handle_out, nb.handle_out) });
+              nodes.push({ anchor: l2(na.anchor, nb.anchor), handle_in: l2(na.handle_in, nb.handle_in), handle_out: l2(na.handle_out, nb.handle_out), node_type: 'smooth' });
             }
             const st = clone(a.style); st.fill = [0, 1, 2, 3].map((k) => Math.round(fa[k] + (fb[k] - fa[k]) * t));
             d.objects.push({ id: `bld_${seq++}`, name: `调和 ${s}`, kind: { kind: 'path' }, path: { closed: true, nodes }, style: st, visible: true, locked: false, group_id: null, powerclip_parent: null });
@@ -334,10 +464,19 @@
       if (method === 'node_edit') {
         pushUndo(); const o = d.objects.find((x) => x.id === params.object_id);
         if (o && o.path && o.path.nodes[params.node_idx]) {
-          const n = o.path.nodes[params.node_idx];
+          const idx = params.node_idx, n = o.path.nodes[idx];
           if (params.op === 'move_anchor') { const dx = params.x - n.anchor[0], dy = params.y - n.anchor[1]; n.anchor = [params.x, params.y]; n.handle_in[0] += dx; n.handle_in[1] += dy; n.handle_out[0] += dx; n.handle_out[1] += dy; }
           else if (params.op === 'move_in') n.handle_in = [params.x, params.y];
           else if (params.op === 'move_out') n.handle_out = [params.x, params.y];
+          else if (params.op === 'insert') {
+            const nxt = o.path.nodes[(idx + 1) % o.path.nodes.length];
+            const mid = [(n.anchor[0] + nxt.anchor[0]) / 2, (n.anchor[1] + nxt.anchor[1]) / 2];
+            o.path.nodes.splice(idx + 1, 0, corner(mid[0], mid[1]));
+          } else if (params.op === 'delete' && o.path.nodes.length > 2) {
+            o.path.nodes.splice(idx, 1);
+          } else if (params.op === 'cycle_type') {
+            n.node_type = n.node_type === 'cusp' ? 'smooth' : n.node_type === 'smooth' ? 'symmetric' : 'cusp';
+          }
         }
         return snapshot();
       }
@@ -360,8 +499,8 @@
         ).join('\n');
         return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${d.width}" height="${d.height}" viewBox="0 0 ${d.width} ${d.height}">\n${body}\n</svg>\n` };
       }
-      if (method === 'export_eps') return { eps: `%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 ${Math.ceil(d.width * 0.75)} ${Math.ceil(d.height * 0.75)}\n%%Creator: VectorDraw Studio\n%%EOF\n` };
-      if (method === 'export_pdf_base64') return { raw_ascii: `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${(d.width*0.75).toFixed(2)} ${(d.height*0.75).toFixed(2)}] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n` };
+      if (method === 'export_eps') return { eps: buildRealEps(d) };
+      if (method === 'export_pdf_base64') return { raw_ascii: buildRealPdf(d) };
       if (method === 'export_vectorfilm') {
         const symbols = [], layers = [];
         for (const o of d.objects.filter((x) => x.visible && x.path)) {
@@ -402,7 +541,8 @@
   const zoomSelect = document.getElementById('zoomSelect');
 
   const RULER = 20;
-  let state = null, tool = 'select', dockerTab = 'objects', zoom = 0.9, panX = 56, panY = 30, drag = null;
+  let state = null, tool = 'select', dockerTab = 'objects', zoom = 0.9, panX = 56, panY = 30;
+  let drag = null, activeNodeIdx = 0, penDraft = null, freehandPts = null;
 
   function rgbaCss(c) { return c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(3)})` : 'transparent'; }
   function screenToWorld(sx, sy) { return [(sx - RULER - panX) / zoom, (sy - RULER - panY) / zoom]; }
@@ -410,17 +550,24 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([content], { type: mime })); a.download = name; a.click();
   }
 
-  // Classic dropdown menus
   document.querySelectorAll('.menu-trigger').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const wrap = btn.parentElement;
-      const wasOpen = wrap.classList.contains('open');
+      const wrap = btn.parentElement, wasOpen = wrap.classList.contains('open');
       document.querySelectorAll('.menu-wrap.open').forEach((w) => w.classList.remove('open'));
       if (!wasOpen) wrap.classList.add('open');
     });
   });
   window.addEventListener('click', () => document.querySelectorAll('.menu-wrap.open').forEach((w) => w.classList.remove('open')));
+
+  function getHandleCoords(b) {
+    const [x0, y0, x1, y1] = b, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    return [
+      { k: 'nw', x: x0, y: y0 }, { k: 'n', x: mx, y: y0 }, { k: 'ne', x: x1, y: y0 },
+      { k: 'e', x: x1, y: my }, { k: 'se', x: x1, y: y1 }, { k: 's', x: mx, y: y1 },
+      { k: 'sw', x: x0, y: y1 }, { k: 'w', x: x0, y: my }
+    ];
+  }
 
   function renderRulers(w, h) {
     ctx.fillStyle = '#d4d7dc'; ctx.fillRect(0, 0, w, RULER); ctx.fillRect(0, 0, RULER, h);
@@ -455,14 +602,12 @@
     ctx.beginPath(); ctx.rect(RULER, RULER, rect.width - RULER, rect.height - RULER); ctx.clip();
     ctx.translate(RULER + panX, RULER + panY); ctx.scale(zoom, zoom);
 
-    // Classic CorelDRAW Crisp White Page with Soft Drop Shadow
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 14; ctx.shadowOffsetX = 3; ctx.shadowOffsetY = 4;
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, state.width, state.height);
     ctx.restore();
     ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 1 / zoom; ctx.strokeRect(0, 0, state.width, state.height);
 
-    // Guidelines (Classic Blue Dashed)
     for (const g of state.guidelines || []) {
       ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([4 / zoom, 4 / zoom]);
       ctx.beginPath();
@@ -471,7 +616,6 @@
       ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // Render objects
     for (const o of state.objects) {
       if (!o.visible) continue;
       ctx.save();
@@ -502,9 +646,7 @@
           grad.addColorStop(0, rgbaCss(o.style.fountain_fill.start_color));
           grad.addColorStop(1, rgbaCss(o.style.fountain_fill.end_color));
           ctx.fillStyle = grad; ctx.fill(p2d);
-        } else if (o.style.fill) {
-          ctx.fillStyle = rgbaCss(o.style.fill); ctx.fill(p2d);
-        }
+        } else if (o.style.fill) { ctx.fillStyle = rgbaCss(o.style.fill); ctx.fill(p2d); }
         if (o.style.stroke && o.style.stroke_width > 0) {
           ctx.strokeStyle = rgbaCss(o.style.stroke); ctx.lineWidth = o.style.stroke_width;
           if (o.style.stroke_dash && o.style.stroke_dash.length) ctx.setLineDash(o.style.stroke_dash);
@@ -514,7 +656,29 @@
       ctx.restore();
     }
 
-    // Classic CorelDRAW 8 Black Selection Handles + Center X (or Bezier Node Handles)
+    // Live drag-to-draw / resize / pen / freehand preview
+    if (drag && (drag.mode === 'draw' || drag.mode === 'resize')) {
+      const [x, y, w, h] = drag.previewBox || [0, 0, 0, 0];
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.2 / zoom; ctx.setLineDash([4 / zoom, 3 / zoom]);
+      ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+    }
+    if (penDraft && penDraft.length) {
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.6 / zoom;
+      ctx.stroke(new Path2D(pathToSvgD({ closed: false, nodes: penDraft })));
+      for (const n of penDraft) {
+        ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2563eb';
+        ctx.fillRect(n.anchor[0] - 3 / zoom, n.anchor[1] - 3 / zoom, 6 / zoom, 6 / zoom);
+        ctx.strokeRect(n.anchor[0] - 3 / zoom, n.anchor[1] - 3 / zoom, 6 / zoom, 6 / zoom);
+      }
+    }
+    if (freehandPts && freehandPts.length > 1) {
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.8 / zoom;
+      ctx.beginPath(); ctx.moveTo(freehandPts[0][0], freehandPts[0][1]);
+      for (let i = 1; i < freehandPts.length; i++) ctx.lineTo(freehandPts[i][0], freehandPts[i][1]);
+      ctx.stroke();
+    }
+
+    // Selection Handles & Bezier Nodes
     for (const id of state.selection) {
       const o = state.objects.find((x) => x.id === id);
       if (!o) continue;
@@ -523,44 +687,53 @@
         const r = 4 / zoom;
         ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([3 / zoom, 3 / zoom]);
         ctx.stroke(new Path2D(o.svg_d)); ctx.setLineDash([]);
-        for (const n of o.path.nodes) {
+        o.path.nodes.forEach((n, idx) => {
           ctx.strokeStyle = '#64748b'; ctx.beginPath(); ctx.moveTo(n.handle_in[0], n.handle_in[1]); ctx.lineTo(n.anchor[0], n.anchor[1]); ctx.lineTo(n.handle_out[0], n.handle_out[1]); ctx.stroke();
-          ctx.fillStyle = '#2563eb'; ctx.beginPath(); ctx.arc(n.handle_in[0], n.handle_in[1], r * 0.7, 0, Math.PI * 2); ctx.fill();
-          ctx.beginPath(); ctx.arc(n.handle_out[0], n.handle_out[1], r * 0.7, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#111'; ctx.fillRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2); ctx.strokeRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2);
-        }
+          ctx.fillStyle = '#2563eb'; ctx.beginPath(); ctx.arc(n.handle_in[0], n.handle_in[1], r * 0.75, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(n.handle_out[0], n.handle_out[1], r * 0.75, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = idx === activeNodeIdx ? '#ef4444' : '#fff'; ctx.strokeStyle = '#111';
+          ctx.fillRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2); ctx.strokeRect(n.anchor[0] - r, n.anchor[1] - r, r * 2, r * 2);
+        });
       } else {
         ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1 / zoom; ctx.setLineDash([3 / zoom, 3 / zoom]);
         ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); ctx.setLineDash([]);
-        const hs = 5 / zoom;
-        ctx.fillStyle = '#111827';
-        for (const [hx, hy] of [[x0, y0], [mx, y0], [x1, y0], [x1, my], [x1, y1], [mx, y1], [x0, y1], [x0, my]]) {
-          ctx.fillRect(hx - hs / 2, hy - hs / 2, hs, hs);
-        }
-        // Center X marker
+        const hs = 6 / zoom; ctx.fillStyle = '#111827';
+        for (const h of getHandleCoords(o.bounds)) ctx.fillRect(h.x - hs / 2, h.y - hs / 2, hs, hs);
         ctx.strokeStyle = '#111827'; ctx.beginPath();
         ctx.moveTo(mx - 4 / zoom, my - 4 / zoom); ctx.lineTo(mx + 4 / zoom, my + 4 / zoom);
         ctx.moveTo(mx + 4 / zoom, my - 4 / zoom); ctx.lineTo(mx - 4 / zoom, my + 4 / zoom); ctx.stroke();
       }
     }
-
     ctx.restore();
     renderRulers(rect.width, rect.height);
   }
 
-  // Context-Sensitive Property Bar (THE signature CorelDRAW UX!)
   function renderPropertyBar() {
     if (!state) return;
     const selCount = state.selection.length;
+    if (tool === 'node' && selCount === 1) {
+      const id = state.selection[0];
+      propBar.innerHTML = `
+        <span class="plbl">节点工具 (#${activeNodeIdx})</span>
+        <div class="vsep"></div>
+        <button class="ibtn" id="nIns">+ 插入节点</button>
+        <button class="ibtn" id="nDel">- 删除节点</button>
+        <button class="ibtn" id="nType">切换 尖点/平滑/对称</button>
+        <button class="ibtn" id="nRev">反转曲线方向</button>
+      `;
+      propBar.querySelector('#nIns').onclick = async () => { await rpc('convert_to_curves'); applyState(await rpc('node_edit', { op: 'insert', object_id: id, node_idx: activeNodeIdx })); };
+      propBar.querySelector('#nDel').onclick = async () => { await rpc('convert_to_curves'); applyState(await rpc('node_edit', { op: 'delete', object_id: id, node_idx: activeNodeIdx })); };
+      propBar.querySelector('#nType').onclick = async () => { await rpc('convert_to_curves'); applyState(await rpc('node_edit', { op: 'cycle_type', object_id: id, node_idx: activeNodeIdx })); };
+      propBar.querySelector('#nRev').onclick = async () => applyState(await rpc('transform_selected', { action: 'reverse' }));
+      return;
+    }
     if (selCount === 0) {
       propBar.innerHTML = `
         <span class="prop-group"><span class="plbl">页面大小</span>
           <select id="pPreset" class="cdr-select">
             <option value="default">自定义 (${Math.round(state.width)}×${Math.round(state.height)})</option>
-            <option value="a4">A4 纵向</option>
-            <option value="a4_landscape">A4 横向</option>
-            <option value="business_card">名片 90×54mm</option>
-            <option value="1080p">1080p 屏幕</option>
+            <option value="a4">A4 纵向</option><option value="a4_landscape">A4 横向</option>
+            <option value="business_card">名片 90×54mm</option><option value="1080p">1080p 屏幕</option>
           </select>
         </span>
         <div class="vsep"></div>
@@ -571,12 +744,11 @@
       propBar.querySelector('#pPreset').onchange = async (e) => applyState(await rpc('set_page_setup', { preset: e.target.value }));
       propBar.querySelector('#pFlip').onclick = async () => applyState(await rpc('set_page_setup', { flip_orientation: true }));
     } else if (selCount === 1) {
-      const o = state.objects.find((x) => x.id === state.selection[0]);
-      if (!o) return;
+      const o = state.objects.find((x) => x.id === state.selection[0]); if (!o) return;
       const [x0, y0, x1, y1] = o.bounds;
       propBar.innerHTML = `
-        <span class="prop-group"><span class="plbl">X</span><input class="cdr-num" value="${x0.toFixed(1)}" readonly /><span class="plbl">Y</span><input class="cdr-num" value="${y0.toFixed(1)}" readonly /></span>
-        <span class="prop-group"><span class="plbl">W</span><input class="cdr-num" value="${(x1 - x0).toFixed(1)}" readonly /><span class="plbl">H</span><input class="cdr-num" value="${(y1 - y0).toFixed(1)}" readonly /></span>
+        <span class="prop-group"><span class="plbl">X</span><input id="inX" class="cdr-num" value="${x0.toFixed(1)}" /><span class="plbl">Y</span><input id="inY" class="cdr-num" value="${y0.toFixed(1)}" /></span>
+        <span class="prop-group"><span class="plbl">W</span><input id="inW" class="cdr-num" value="${(x1 - x0).toFixed(1)}" /><span class="plbl">H</span><input id="inH" class="cdr-num" value="${(y1 - y0).toFixed(1)}" /></span>
         <div class="vsep"></div>
         <button class="ibtn" id="pRot15">旋转 +15°</button>
         <button class="ibtn" id="pMirH">水平镜像</button>
@@ -593,31 +765,31 @@
         </span>
         <button class="ibtn" id="pCurve">转曲 (Ctrl+Q)</button>
       `;
+      const commitBounds = async () => {
+        const x = Number(propBar.querySelector('#inX').value), y = Number(propBar.querySelector('#inY').value);
+        const w = Number(propBar.querySelector('#inW').value), h = Number(propBar.querySelector('#inH').value);
+        if (isFinite(x) && isFinite(y) && isFinite(w) && isFinite(h)) applyState(await rpc('set_bounds', { x, y, w, h }));
+      };
+      ['#inX', '#inY', '#inW', '#inH'].forEach((sel) => {
+        const el = propBar.querySelector(sel);
+        el.onchange = commitBounds;
+        el.onkeydown = (ev) => { if (ev.key === 'Enter') commitBounds(); };
+      });
       propBar.querySelector('#pRot15').onclick = async () => applyState(await rpc('transform_selected', { action: 'rotate', value: 15 }));
       propBar.querySelector('#pMirH').onclick = async () => applyState(await rpc('transform_selected', { action: 'mirror_h' }));
       propBar.querySelector('#pMirV').onclick = async () => applyState(await rpc('transform_selected', { action: 'mirror_v' }));
       propBar.querySelector('#pSw').onchange = async (e) => applyState(await rpc('set_outline', { width: Number(e.target.value) }));
       propBar.querySelector('#pCurve').onclick = async () => { setTool('node'); applyState(await rpc('convert_to_curves')); };
     } else {
-      // Multi-selection: Classic CorelDRAW 7 Shaping Booleans + Group + Align!
       propBar.innerHTML = `
-        <span class="plbl">已选 ${selCount} 项</span>
-        <div class="vsep"></div>
-        <button class="ibtn" id="pGrp">组合</button>
-        <button class="ibtn" id="pUngrp">取消组合</button>
-        <div class="vsep"></div>
-        <button class="ibtn" data-sh="weld">焊接</button>
-        <button class="ibtn" data-sh="trim">修剪</button>
-        <button class="ibtn" data-sh="intersect">相交</button>
-        <button class="ibtn" data-sh="simplify">简化</button>
-        <button class="ibtn" data-sh="front_minus_back">前减后</button>
-        <button class="ibtn" data-sh="back_minus_front">后减前</button>
-        <button class="ibtn" data-sh="boundary">边界</button>
-        <div class="vsep"></div>
-        <button class="ibtn" data-al="left">左对齐</button>
-        <button class="ibtn" data-al="center_x">水平居中</button>
-        <button class="ibtn" data-al="top">顶对齐</button>
-        <button class="ibtn" id="pDist">水平分布</button>
+        <span class="plbl">已选 ${selCount} 项</span><div class="vsep"></div>
+        <button class="ibtn" id="pGrp">组合</button><button class="ibtn" id="pUngrp">取消组合</button><div class="vsep"></div>
+        <button class="ibtn" data-sh="weld">焊接</button><button class="ibtn" data-sh="trim">修剪</button>
+        <button class="ibtn" data-sh="intersect">相交</button><button class="ibtn" data-sh="simplify">简化</button>
+        <button class="ibtn" data-sh="front_minus_back">前减后</button><button class="ibtn" data-sh="back_minus_front">后减前</button>
+        <button class="ibtn" data-sh="boundary">边界</button><div class="vsep"></div>
+        <button class="ibtn" data-al="left">左对齐</button><button class="ibtn" data-al="center_x">水平居中</button>
+        <button class="ibtn" data-al="top">顶对齐</button><button class="ibtn" id="pDist">水平分布</button>
       `;
       propBar.querySelector('#pGrp').onclick = async () => applyState(await rpc('group_selected'));
       propBar.querySelector('#pUngrp').onclick = async () => applyState(await rpc('ungroup_selected'));
@@ -641,30 +813,10 @@
     } else if (dockerTab === 'props') {
       const o = state.selection.length ? state.objects.find((x) => x.id === state.selection[0]) : null;
       dockerBody.innerHTML = `
-        <div class="d-sec">
-          <div class="d-title">填充 (Fill)</div>
-          <div class="d-grid">
-            <button class="dbtn" id="dGrad">线性渐变</button>
-            <button class="dbtn" id="dNoFill">无填充</button>
-          </div>
-        </div>
-        <div class="d-sec">
-          <div class="d-title">轮廓笔 (Outline)</div>
-          <div class="d-grid">
-            <button class="dbtn" id="dSolid">实线</button>
-            <button class="dbtn" id="dDash">虚线</button>
-          </div>
-          <div class="d-row"><span class="plbl">不透明度</span><input id="dOp" type="range" min="10" max="100" value="${Math.round((o ? o.style.opacity : 1) * 100)}" style="width:110px" /></div>
-        </div>
-        <div class="d-sec">
-          <div class="d-title">排列与锁定</div>
-          <div class="d-grid">
-            <button class="dbtn" id="dFront">置顶</button>
-            <button class="dbtn" id="dBack">置底</button>
-            <button class="dbtn" id="dLock">锁定 / 解锁</button>
-            <button class="dbtn" id="dSkew">倾斜 12°</button>
-          </div>
-        </div>
+        <div class="d-sec"><div class="d-title">填充 (Fill)</div><div class="d-grid"><button class="dbtn" id="dGrad">线性渐变</button><button class="dbtn" id="dNoFill">无填充</button></div></div>
+        <div class="d-sec"><div class="d-title">轮廓笔 (Outline)</div><div class="d-grid"><button class="dbtn" id="dSolid">实线</button><button class="dbtn" id="dDash">虚线</button></div>
+          <div class="d-row"><span class="plbl">不透明度</span><input id="dOp" type="range" min="10" max="100" value="${Math.round((o ? o.style.opacity : 1) * 100)}" style="width:110px" /></div></div>
+        <div class="d-sec"><div class="d-title">排列与锁定</div><div class="d-grid"><button class="dbtn" id="dFront">置顶</button><button class="dbtn" id="dBack">置底</button><button class="dbtn" id="dLock">锁定 / 解锁</button><button class="dbtn" id="dSkew">倾斜 12°</button></div></div>
       `;
       dockerBody.querySelector('#dGrad').onclick = async () => applyState(await rpc('set_fountain_fill', { kind: 'linear', start: '#00a0e9', end: '#6366f1' }));
       dockerBody.querySelector('#dNoFill').onclick = async () => applyState(await rpc('set_color', { target: 'fill', hex: 'none' }));
@@ -677,24 +829,12 @@
       dockerBody.querySelector('#dSkew').onclick = async () => applyState(await rpc('transform_selected', { action: 'skew_x', value: 12 }));
     } else {
       dockerBody.innerHTML = `
-        <div class="d-sec">
-          <div class="d-title">交互式特效</div>
-          <div class="d-grid">
-            <button class="dbtn" id="eContour">轮廓图</button>
-            <button class="dbtn" id="eBlend">调和 (选2项)</button>
-            <button class="dbtn" id="eExtrude">2.5D 立体化</button>
-            <button class="dbtn" id="eEnvelope">封套透视</button>
-            <button class="dbtn" id="eShadow">阴影开关</button>
-            <button class="dbtn" id="eClip">PowerClip</button>
-          </div>
-        </div>
-        <div class="d-sec">
-          <div class="d-title">曲线与路径文字</div>
-          <div class="d-grid">
-            <button class="dbtn" id="ePathTxt">路径文字</button>
-            <button class="dbtn" id="eKnife">刻刀切分</button>
-          </div>
-        </div>
+        <div class="d-sec"><div class="d-title">交互式特效</div><div class="d-grid">
+          <button class="dbtn" id="eContour">轮廓图</button><button class="dbtn" id="eBlend">调和 (选2项)</button>
+          <button class="dbtn" id="eExtrude">2.5D 立体化</button><button class="dbtn" id="eEnvelope">封套透视</button>
+          <button class="dbtn" id="eShadow">阴影开关</button><button class="dbtn" id="eClip">PowerClip</button>
+        </div></div>
+        <div class="d-sec"><div class="d-title">曲线与路径文字</div><div class="d-grid"><button class="dbtn" id="ePathTxt">路径文字</button><button class="dbtn" id="eKnife">刻刀切分</button></div></div>
       `;
       dockerBody.querySelector('#eContour').onclick = async () => applyState(await rpc('effect_contour', { steps: 3, offset: 12 }));
       dockerBody.querySelector('#eBlend').onclick = async () => applyState(await rpc('effect_blend', { steps: 5 }));
@@ -711,28 +851,22 @@
     state = next;
     renderPropertyBar();
     renderDocker();
-
-    // Update status bar swatches
     const selObj = state.selection.length ? state.objects.find((x) => x.id === state.selection[0]) : null;
     stFill.style.background = selObj && selObj.style.fill ? rgbaCss(selObj.style.fill) : 'transparent';
     stStroke.style.background = selObj && selObj.style.stroke ? rgbaCss(selObj.style.stroke) : 'transparent';
     stSw.textContent = selObj ? `${selObj.style.stroke_width}pt` : '无';
 
-    // Page tabs
     pageBar.innerHTML = '';
     for (const p of state.pages) {
       const b = document.createElement('button');
       b.className = 'pg-tab' + (p.index === state.active_page ? ' active' : '');
-      b.textContent = p.name;
-      b.onclick = async () => applyState(await rpc('switch_page', { index: p.index }));
+      b.textContent = p.name; b.onclick = async () => applyState(await rpc('switch_page', { index: p.index }));
       pageBar.appendChild(b);
     }
     const addB = document.createElement('button');
     addB.className = 'pg-add'; addB.textContent = '+'; addB.title = '插入新页面';
-    addB.onclick = async () => applyState(await rpc('add_page'));
-    pageBar.appendChild(addB);
+    addB.onclick = async () => applyState(await rpc('add_page')); pageBar.appendChild(addB);
 
-    // Build vertical CMYK palette once
     if (!paletteEl.childElementCount) {
       const noneSw = document.createElement('div');
       noneSw.className = 'sw sw-none'; noneSw.title = '无颜色（左键无填充 / 右键无轮廓）';
@@ -752,26 +886,28 @@
   }
 
   function setTool(next) {
-    tool = next;
+    tool = next; penDraft = null; freehandPts = null;
     document.querySelectorAll('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === next));
     const hints = {
-      select: '挑选工具：单击选择，拖动移动，Shift+单击多选触发布尔与对齐',
-      node: '形状/节点工具：选中对象后直接拖拽白色锚点或蓝色贝塞尔手柄',
+      select: '挑选工具：拖动对象移动，拖动 8 个黑点缩放，Shift+单击多选',
+      node: '节点工具：点击选节点，拖拽锚点/蓝手柄，顶部属性栏可增删节点与切换平滑/对称',
+      pen: '钢笔工具：单击放节点、按住拖动拉贝塞尔手柄，按 Enter 完成曲线',
+      freehand: '自由手绘工具：按住鼠标涂鸦，松手自动拟合平滑贝塞尔曲线',
       knife: '刻刀工具：单击选中对象将其一分为二',
       pan: '平移工具：按住拖拽画布，滚轮缩放',
-      rect: '矩形工具：在白色页面上单击放置矩形',
-      ellipse: '椭圆工具：在白色页面上单击放置椭圆',
-      polygon: '多边形工具：在页面上单击放置六边形',
-      star: '星形工具：在页面上单击放置五角星',
-      spiral: '螺旋线工具：在页面上单击放置螺旋曲线',
-      graph_paper: '图纸网格工具：在页面上单击放置网格',
-      text: '文本工具：在页面上单击输入美术字'
+      rect: '矩形工具：按住鼠标拖拽绘制任意宽高矩形',
+      ellipse: '椭圆工具：按住鼠标拖拽绘制任意宽高椭圆',
+      polygon: '多边形工具：按住鼠标拖拽绘制六边形',
+      star: '星形工具：按住鼠标拖拽绘制五角星',
+      spiral: '螺旋线工具：按住鼠标拖拽绘制螺旋线',
+      graph_paper: '图纸网格工具：按住鼠标拖拽绘制网格',
+      text: '文本工具：单击页面输入美术字'
     };
     stHint.textContent = hints[next] || '';
+    renderPropertyBar();
     render();
   }
 
-  // Wire Toolbox, Docker Tabs, Menu & Standard Bar
   document.querySelectorAll('.tool').forEach((b) => b.onclick = () => setTool(b.dataset.tool));
   document.querySelectorAll('.dtab').forEach((b) => b.onclick = () => {
     dockerTab = b.dataset.dtab;
@@ -785,6 +921,7 @@
   const doDel = async () => applyState(await rpc('delete_selected'));
   const doSave = async () => downloadBlob('design.vdraw', JSON.stringify((await rpc('save_vdraw')).vdraw, null, 2), 'application/json');
   const doOpen = () => document.getElementById('vdrawFile').click();
+  const doImportSvg = () => document.getElementById('svgFile').click();
   const doSvg = async () => downloadBlob('vectordraw.svg', (await rpc('export_svg')).svg, 'image/svg+xml');
   const doPdf = async () => downloadBlob('vectordraw-cmyk.pdf', (await rpc('export_pdf_base64', { cmyk: true })).raw_ascii, 'application/pdf');
   const doEps = async () => downloadBlob('vectordraw.eps', (await rpc('export_eps')).eps, 'application/postscript');
@@ -792,6 +929,7 @@
 
   document.getElementById('bSave').onclick = document.getElementById('mSaveVdraw').onclick = doSave;
   document.getElementById('bOpen').onclick = document.getElementById('mLoadVdraw').onclick = doOpen;
+  document.getElementById('mImportSvg').onclick = doImportSvg;
   document.getElementById('bUndo').onclick = document.getElementById('mUndo').onclick = doUndo;
   document.getElementById('bRedo').onclick = document.getElementById('mRedo').onclick = doRedo;
   document.getElementById('bDup').onclick = document.getElementById('mDup').onclick = doDup;
@@ -827,8 +965,11 @@
     const f = e.target.files && e.target.files[0]; if (!f) return;
     applyState(await rpc('load_vdraw', { pages: JSON.parse(await f.text()) }));
   };
+  document.getElementById('svgFile').onchange = async (e) => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    applyState(await rpc('import_svg', { svg: await f.text() }));
+  };
 
-  // Canvas pointer interactions
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
@@ -841,19 +982,57 @@
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const [wx, wy] = screenToWorld(sx, sy);
     if (tool === 'pan' || e.button === 1) { drag = { mode: 'pan', sx, sy, ox: panX, oy: panY }; return; }
+
+    if (tool === 'pen') {
+      if (!penDraft) penDraft = [];
+      penDraft.push({ anchor: [wx, wy], handle_in: [wx, wy], handle_out: [wx, wy], node_type: 'symmetric' });
+      drag = { mode: 'pen-handle', idx: penDraft.length - 1 };
+      render(); return;
+    }
+
+    if (tool === 'freehand') {
+      freehandPts = [[wx, wy]];
+      drag = { mode: 'freehand' };
+      render(); return;
+    }
+
     if (tool === 'node' && state && state.selection.length === 1) {
       const o = state.objects.find((x) => x.id === state.selection[0]);
       if (o && o.path && Array.isArray(o.path.nodes)) {
         const hitR = 9 / zoom;
         for (let idx = 0; idx < o.path.nodes.length; idx++) {
           const n = o.path.nodes[idx];
-          if (Math.hypot(n.anchor[0] - wx, n.anchor[1] - wy) < hitR) { drag = { mode: 'node', op: 'move_anchor', id: o.id, idx }; return; }
-          if (Math.hypot(n.handle_in[0] - wx, n.handle_in[1] - wy) < hitR) { drag = { mode: 'node', op: 'move_in', id: o.id, idx }; return; }
-          if (Math.hypot(n.handle_out[0] - wx, n.handle_out[1] - wy) < hitR) { drag = { mode: 'node', op: 'move_out', id: o.id, idx }; return; }
+          if (Math.hypot(n.anchor[0] - wx, n.anchor[1] - wy) < hitR) {
+            activeNodeIdx = idx; renderPropertyBar();
+            await rpc('convert_to_curves');
+            drag = { mode: 'node', op: 'move_anchor', id: o.id, idx }; return;
+          }
+          if (Math.hypot(n.handle_in[0] - wx, n.handle_in[1] - wy) < hitR) {
+            activeNodeIdx = idx; await rpc('convert_to_curves');
+            drag = { mode: 'node', op: 'move_in', id: o.id, idx }; return;
+          }
+          if (Math.hypot(n.handle_out[0] - wx, n.handle_out[1] - wy) < hitR) {
+            activeNodeIdx = idx; await rpc('convert_to_curves');
+            drag = { mode: 'node', op: 'move_out', id: o.id, idx }; return;
+          }
         }
       }
     }
-    if ((tool === 'select' || tool === 'knife') && state) {
+
+    if (tool === 'select' && state) {
+      // Check 8-handle resize first on single selection
+      if (state.selection.length === 1) {
+        const o = state.objects.find((x) => x.id === state.selection[0]);
+        if (o && !o.locked) {
+          const hitR = 8 / zoom;
+          for (const h of getHandleCoords(o.bounds)) {
+            if (Math.hypot(h.x - wx, h.y - wy) < hitR) {
+              drag = { mode: 'resize', handle: h.k, orig: [...o.bounds], previewBox: [o.bounds[0], o.bounds[1], o.bounds[2] - o.bounds[0], o.bounds[3] - o.bounds[1]] };
+              return;
+            }
+          }
+        }
+      }
       let hit = null;
       for (let i = state.objects.length - 1; i >= 0; i--) {
         const [x0, y0, x1, y1] = state.objects[i].bounds;
@@ -861,18 +1040,30 @@
       }
       if (hit) {
         applyState(await rpc('select', { ids: e.shiftKey ? Array.from(new Set([...state.selection, hit.id])) : [hit.id] }));
-        if (tool === 'knife') { applyState(await rpc('knife_split', { vertical: true })); return; }
         drag = { mode: 'move', ox: wx, oy: wy };
       } else applyState(await rpc('select', { ids: [] }));
       return;
     }
+
+    if (tool === 'knife' && state) {
+      let hit = null;
+      for (let i = state.objects.length - 1; i >= 0; i--) {
+        const [x0, y0, x1, y1] = state.objects[i].bounds;
+        if (wx >= x0 - 4 && wx <= x1 + 4 && wy >= y0 - 4 && wy <= y1 + 4) { hit = state.objects[i]; break; }
+      }
+      if (hit) { await rpc('select', { ids: [hit.id] }); applyState(await rpc('knife_split', { vertical: true })); }
+      return;
+    }
+
     if (tool === 'text') {
       const content = window.prompt('输入美术字内容:', 'VectorDraw');
       if (content) applyState(await rpc('add_object', { kind: 'text', x: wx, y: wy, content }));
       return;
     }
+
+    // Drag-to-draw for all parametric shapes!
     if (['rect', 'ellipse', 'star', 'polygon', 'spiral', 'graph_paper'].includes(tool)) {
-      applyState(await rpc('add_object', { kind: tool, x: wx - 60, y: wy - 45, w: 120, h: 90 }));
+      drag = { mode: 'draw', kind: tool, ox: wx, oy: wy, previewBox: [wx, wy, 1, 1] };
     }
   });
 
@@ -880,37 +1071,76 @@
     const r = canvas.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const [wx, wy] = screenToWorld(sx, sy);
     stCoord.textContent = `${wx.toFixed(1)}, ${wy.toFixed(1)}`;
-    if (drag && drag.mode === 'pan') { panX = drag.ox + (sx - drag.sx); panY = drag.oy + (sy - drag.sy); render(); }
+    if (!drag) return;
+    if (drag.mode === 'pan') { panX = drag.ox + (sx - drag.sx); panY = drag.oy + (sy - drag.sy); render(); }
+    else if (drag.mode === 'draw') {
+      const x = Math.min(drag.ox, wx), y = Math.min(drag.oy, wy);
+      drag.previewBox = [x, y, Math.max(2, Math.abs(wx - drag.ox)), Math.max(2, Math.abs(wy - drag.oy))];
+      render();
+    } else if (drag.mode === 'resize') {
+      let [x0, y0, x1, y1] = drag.orig;
+      if (drag.handle.includes('w')) x0 = wx;
+      if (drag.handle.includes('e')) x1 = wx;
+      if (drag.handle.includes('n')) y0 = wy;
+      if (drag.handle.includes('s')) y1 = wy;
+      drag.previewBox = [Math.min(x0, x1), Math.min(y0, y1), Math.max(4, Math.abs(x1 - x0)), Math.max(4, Math.abs(y1 - y0))];
+      render();
+    } else if (drag.mode === 'pen-handle' && penDraft) {
+      const n = penDraft[drag.idx];
+      n.handle_out = [wx, wy];
+      n.handle_in = [2 * n.anchor[0] - wx, 2 * n.anchor[1] - wy];
+      render();
+    } else if (drag.mode === 'freehand' && freehandPts) {
+      const last = freehandPts[freehandPts.length - 1];
+      if (Math.hypot(wx - last[0], wy - last[1]) > 5 / zoom) { freehandPts.push([wx, wy]); render(); }
+    }
   });
 
   window.addEventListener('pointerup', async (e) => {
+    if (!drag) return;
     const r = canvas.getBoundingClientRect();
     const [wx, wy] = screenToWorld(e.clientX - r.left, e.clientY - r.top);
-    if (drag && drag.mode === 'move') {
-      const dx = wx - drag.ox, dy = wy - drag.oy;
+    const cur = drag; drag = null;
+    if (cur.mode === 'move') {
+      const dx = wx - cur.ox, dy = wy - cur.oy;
       if (Math.hypot(dx, dy) > 1.5) applyState(await rpc('move_selected', { dx, dy }));
-    } else if (drag && drag.mode === 'node') {
-      applyState(await rpc('node_edit', { op: drag.op, object_id: drag.id, node_idx: drag.idx, x: wx, y: wy }));
+    } else if (cur.mode === 'draw') {
+      const [x, y, w, h] = cur.previewBox;
+      const fw = w < 6 ? 120 : w, fh = h < 6 ? 90 : h;
+      applyState(await rpc('add_object', { kind: cur.kind, x, y, w: fw, h: fh }));
+    } else if (cur.mode === 'resize') {
+      const [x, y, w, h] = cur.previewBox;
+      applyState(await rpc('set_bounds', { x, y, w, h }));
+    } else if (cur.mode === 'node') {
+      applyState(await rpc('node_edit', { op: cur.op, object_id: cur.id, node_idx: cur.idx, x: wx, y: wy }));
+    } else if (cur.mode === 'freehand' && freehandPts && freehandPts.length >= 2) {
+      const pts = freehandPts; freehandPts = null;
+      applyState(await rpc('add_freehand', { points: pts, closed: false }));
     }
-    drag = null;
   });
 
-  window.addEventListener('keydown', (e) => {
+  window.addEventListener('keydown', async (e) => {
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+    if (e.key === 'Enter' && penDraft && penDraft.length >= 2) {
+      const nodes = penDraft; penDraft = null;
+      applyState(await rpc('add_custom_path', { nodes, closed: false }));
+      return;
+    }
     if (e.ctrlKey && e.key.toLowerCase() === 'z') doUndo();
     else if (e.ctrlKey && e.key.toLowerCase() === 'y') doRedo();
     else if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); doDup(); }
     else if (e.ctrlKey && e.key.toLowerCase() === 'g') { e.preventDefault(); rpc('group_selected').then(applyState); }
     else if (e.ctrlKey && e.key.toLowerCase() === 'u') { e.preventDefault(); rpc('ungroup_selected').then(applyState); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'i') { e.preventDefault(); doImportSvg(); }
     else if (e.key === 'Delete') doDel();
     else if (!e.ctrlKey && !e.metaKey) {
-      const map = { v: 'select', a: 'node', k: 'knife', r: 'rect', o: 'ellipse', s: 'star', y: 'polygon', g: 'spiral', d: 'graph_paper', t: 'text', h: 'pan' };
+      const map = { v: 'select', a: 'node', p: 'pen', f: 'freehand', k: 'knife', r: 'rect', o: 'ellipse', s: 'star', y: 'polygon', g: 'spiral', d: 'graph_paper', t: 'text', h: 'pan' };
       if (map[e.key.toLowerCase()]) setTool(map[e.key.toLowerCase()]);
     }
   });
 
   window.addEventListener('resize', render);
 
-  // Probe local Rust RPC backend first; seamlessly fall back to browser engine on GitHub Pages
   fetch('/api/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"method":"get_state","params":{}}' })
     .then((r) => r.ok ? r.json() : Promise.reject())
     .then((d) => { if (d && d.ok) { useBackend = true; applyState(d.result); } else { applyState(localDispatch('get_state')); } })
